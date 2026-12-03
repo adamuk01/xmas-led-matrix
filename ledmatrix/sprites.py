@@ -1,0 +1,370 @@
+"""Tiny pixel-art sprites drawn as text.
+
+Each picture is a list of strings, one per row.  A letter is a colour (see
+COLOURS), a full stop is transparent.  Example, a 3x3 red heart-ish blob::
+
+    Sprite([".R.R.",
+            "RRRRR",
+            ".RRR."])
+
+Draw one onto a frame with ``sprite.blit(frame, x, y)``; it is clipped at the
+edges, so sprites can slide on and off the display.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+COLOURS = {
+    "R": (1.00, 0.05, 0.05),  # red
+    "D": (0.65, 0.00, 0.03),  # dark red
+    "W": (0.95, 0.95, 0.95),  # white
+    "S": (1.00, 0.62, 0.45),  # skin
+    "B": (0.30, 0.14, 0.04),  # dark brown (belts, boots)
+    "N": (0.50, 0.24, 0.06),  # brown
+    "Y": (1.00, 0.75, 0.15),  # gold
+    "G": (0.05, 0.85, 0.15),  # green
+    "U": (0.15, 0.35, 1.00),  # blue
+    "C": (0.05, 0.85, 0.15),  # clothing colour: overridden per sprite (default green)
+    "K": (0.32, 0.32, 0.42),  # slate (top hats, coal; true black would just be "off")
+    "O": (1.00, 0.38, 0.00),  # orange (carrot noses)
+    "T": (1.00, 0.75, 0.15),  # ribbon / trim colour: overridden per present (default gold)
+    "I": (0.55, 0.80, 1.00),  # ice blue
+    "A": (0.85, 0.45, 0.10),  # bright twig brown (snowman arms; plain brown is too dim on LEDs)
+}
+
+
+class Sprite:
+    def __init__(self, rows, palette=None):
+        pal = dict(COLOURS)
+        pal.update(palette or {})
+        height = len(rows)
+        width = max(len(r) for r in rows)
+        self.rgb = np.zeros((height, width, 3), np.float32)
+        self.mask = np.zeros((height, width), bool)
+        for y, row in enumerate(rows):
+            for x, ch in enumerate(row):
+                if ch == ".":
+                    continue
+                if ch not in pal:
+                    raise ValueError(f"unknown colour code {ch!r} in sprite")
+                self.rgb[y, x] = pal[ch]
+                self.mask[y, x] = True
+        self._cache = {}
+
+    @property
+    def width(self) -> int:
+        return self.mask.shape[1]
+
+    @property
+    def height(self) -> int:
+        return self.mask.shape[0]
+
+    def flipped(self) -> "Sprite":
+        """Mirror left to right."""
+        s = Sprite.__new__(Sprite)
+        s.rgb = self.rgb[:, ::-1].copy()
+        s.mask = self.mask[:, ::-1].copy()
+        s._cache = {}
+        return s
+
+    def _scaled(self, k: int):
+        if k == 1:
+            return self.rgb, self.mask
+        if k not in self._cache:
+            rgb = np.repeat(np.repeat(self.rgb, k, axis=0), k, axis=1)
+            mask = np.repeat(np.repeat(self.mask, k, axis=0), k, axis=1)
+            self._cache[k] = (rgb, mask)
+        return self._cache[k]
+
+    def blit(self, frame: np.ndarray, x: int, y: int, scale: int = 1, brightness: float = 1.0) -> None:
+        """Draw onto ``frame`` (height, width, 3) with the top-left at (x, y)."""
+        rgb, mask = self._scaled(scale)
+        h, w = mask.shape
+        fh, fw = frame.shape[:2]
+        x0, y0 = max(x, 0), max(y, 0)
+        x1, y1 = min(x + w, fw), min(y + h, fh)
+        if x0 >= x1 or y0 >= y1:
+            return
+        sub = mask[y0 - y : y1 - y, x0 - x : x1 - x]
+        frame[y0:y1, x0:x1][sub] = rgb[y0 - y : y1 - y, x0 - x : x1 - x][sub] * brightness
+
+
+# --- the pictures ---------------------------------------------------------
+
+# Santa, standing, waving (two frames).  7 wide, 8 high.
+SANTA = [
+    Sprite([
+        "..RRR..",
+        ".RRRRR.",
+        ".WWWWW.",
+        ".WSSSW.",
+        ".WWWWW.",
+        "RRRRRRR",
+        "RBBYBBR",
+        ".BB.BB.",
+    ]),
+    Sprite([
+        "..RRR.S",
+        ".RRRRRR",
+        ".WWWWWR",
+        ".WSSSWR",
+        ".WWWWW.",
+        "RRRRRR.",
+        "RBBYBB.",
+        ".BB.BB.",
+    ]),
+]
+
+# Santa in his sleigh, facing right.  15 wide, 7 high.
+SLEIGH = Sprite([
+    "....RRR........",
+    "....WSSW..NN...",
+    "....WWWW.NNNN..",
+    ".DDDDDDDDDDDDD.",
+    "DDDDDDDDDDDDDDD",
+    ".YYYYYYYYYYYYY.",
+    "YY..........YYY",
+])
+
+# A reindeer with a red nose, facing right, two gallop frames.  8 wide, 6 high.
+REINDEER = [
+    Sprite([
+        ".....N.N",
+        "....NNNN",
+        "NNNNNNNR",
+        "NNNNNN..",
+        "N.N.N.N.",
+        "N.N.N.N.",
+    ]),
+    Sprite([
+        ".....N.N",
+        "....NNNN",
+        "NNNNNNNR",
+        "NNNNNN..",
+        ".N.N.N.N",
+        ".N.N.N.N",
+    ]),
+]
+
+
+def elf(colour) -> list:
+    """An elf in the given tunic colour: two frames (arms out / arms down). 5 wide, 7 high."""
+    pal = {"C": colour}
+    return [
+        Sprite([
+            "..Y..",
+            ".CCC.",
+            ".SSS.",
+            "CCCCC",
+            ".CRC.",
+            ".C.C.",
+            ".B.B.",
+        ], pal),
+        Sprite([
+            "..Y..",
+            ".CCC.",
+            ".SSS.",
+            ".CCC.",
+            ".CRC.",
+            "..C..",
+            "..B..",
+        ], pal),
+    ]
+
+
+# A snowman, two frames (arms down / right arm waving).  9 wide, 8 high.
+# 'C' is the scarf colour.
+def snowman(scarf) -> list:
+    pal = {"C": scarf}
+    return [
+        Sprite([
+            "...KKK...",
+            "..KKKKK..",
+            "..WKWKW..",
+            "..WWOWW..",
+            "..CCCCC..",
+            "AWWWWWWWA",
+            ".WWWKWWW.",
+            ".WWWWWWW.",
+        ], pal),
+        Sprite([
+            "...KKK...",
+            "..KKKKK..",
+            "..WKWKW..",
+            "..WWOWW.A",
+            "..CCCCCA.",
+            "AWWWWWWW.",
+            ".WWWKWWW.",
+            ".WWWWWWW.",
+        ], pal),
+    ]
+
+
+# Snowflakes in three sizes.  The big two have a second frame with the two
+# colours swapped, so they glint as they fall.
+_FLAKE_L = [
+    "I..W..I",
+    ".I.W.I.",
+    "..IWI..",
+    "WWWWWWW",
+    "..IWI..",
+    ".I.W.I.",
+    "I..W..I",
+]
+_FLAKE_M = [
+    "I.W.I",
+    ".IWI.",
+    "WWWWW",
+    ".IWI.",
+    "I.W.I",
+]
+_SWAP = {"W": COLOURS["I"], "I": COLOURS["W"]}
+FLAKES = [
+    [Sprite(_FLAKE_L), Sprite(_FLAKE_L, _SWAP)],  # large, 7x7
+    [Sprite(_FLAKE_M), Sprite(_FLAKE_M, _SWAP)],  # medium, 5x5
+    [Sprite([".W.", "WWW", ".W."])],  # small, 3x3
+]
+
+
+# Wrapped presents.  'C' is the paper, 'T' the ribbon.
+PRESENT_SHAPES = {
+    "box": [  # 6x6
+        ".T..T.",
+        "..TT..",
+        "CCTTCC",
+        "TTTTTT",
+        "CCTTCC",
+        "CCTTCC",
+    ],
+    "tall": [  # 5x7
+        ".T.T.",
+        "..T..",
+        "CCTCC",
+        "CCTCC",
+        "TTTTT",
+        "CCTCC",
+        "CCTCC",
+    ],
+    "wide": [  # 8x5
+        "..T..T..",
+        "...TT...",
+        "CCCTTCCC",
+        "TTTTTTTT",
+        "CCCTTCCC",
+    ],
+    "small": [  # 4x4
+        ".TT.",
+        "CTTC",
+        "TTTT",
+        "CTTC",
+    ],
+}
+
+# (paper, ribbon) pairs
+PRESENT_COLOURS = [
+    ((1.00, 0.05, 0.05), (1.00, 0.75, 0.15)),  # red + gold
+    ((0.05, 0.85, 0.15), (1.00, 0.05, 0.05)),  # green + red
+    ((0.15, 0.35, 1.00), (1.00, 0.75, 0.15)),  # blue + gold
+    ((1.00, 0.75, 0.15), (1.00, 0.05, 0.05)),  # gold + red
+    ((0.95, 0.95, 0.95), (1.00, 0.05, 0.05)),  # white + red
+    ((0.70, 0.10, 0.90), (1.00, 0.75, 0.15)),  # purple + gold
+]
+
+
+def present(shape: str, paper, ribbon) -> Sprite:
+    """One wrapped present: ``shape`` is a key of PRESENT_SHAPES."""
+    return Sprite(PRESENT_SHAPES[shape], {"C": paper, "T": ribbon})
+
+
+# A penguin belly-sliding to the right.  8 wide, 4 high.  Use .flipped() for left.
+PENGUIN_SLIDE = Sprite([
+    ".....KK.",
+    "KKKKKKWO",
+    "KWWWWWK.",
+    "O.KK....",
+])
+
+
+def skater(jumper) -> list:
+    """An ice skater in a red hat and the given jumper colour.
+
+    Two frames: arms out, then arms up (a little pirouette).  5 wide, 7 high.
+    """
+    pal = {"C": jumper}
+    return [
+        Sprite([
+            "..W..",
+            ".RRR.",
+            ".SSS.",
+            "SCCCS",
+            ".CCC.",
+            ".C.C.",
+            "II.II",
+        ], pal),
+        Sprite([
+            "S.W.S",
+            "SRRRS",
+            ".SSS.",
+            ".CCC.",
+            ".CCC.",
+            ".C.C.",
+            "II.II",
+        ], pal),
+    ]
+
+
+# A brick chimney with a snowy cap.  8 wide, 3 high.
+CHIMNEY = Sprite([
+    "WWWWWWWW",
+    "DNDNDNDN",
+    "NDNDNDND",
+])
+
+# Santa's legs kicking out of the top of a chimney, upside down: two frames.
+# Boots (K) at the top, white fur cuffs, thick red trousers below.  8 wide, 4 high.
+SANTA_LEGS = [
+    Sprite([
+        "KK...KK.",
+        "WW...WW.",
+        ".RR..RR.",
+        "..RRRR..",
+    ]),
+    Sprite([
+        ".KK...KK",
+        ".WW...WW",
+        ".RR..RR.",
+        "..RRRR..",
+    ]),
+]
+
+
+# A big round bauble with a gold cap, a highlight and some shading.  6 wide, 7 high.
+# Patterns: "plain", "band" (a stripe round the middle) or "dots".
+_BAUBLE = [
+    "..TT..",
+    ".CHCC.",
+    "CHCCCC",
+    "CCCCCS",
+    "CCCCCS",
+    "CCCCSS",
+    ".CSSS.",
+]
+
+
+def bauble(colour, pattern="plain", accent=(0.95, 0.95, 0.95)) -> Sprite:
+    rows = list(_BAUBLE)
+    if pattern == "band":
+        rows[3] = "PPPPPP"
+    elif pattern == "dots":
+        rows[2] = "CHCPCC"
+        rows[4] = "CPCCPS"
+    elif pattern != "plain":
+        raise ValueError(f"unknown bauble pattern {pattern!r}")
+    c = np.array(colour, np.float32)
+    pal = {
+        "C": tuple(c),
+        "H": tuple(c * 0.4 + 0.6),  # highlight: mixed towards white
+        "S": tuple(c * 0.5),  # shade
+        "P": tuple(accent),
+    }
+    return Sprite(rows, pal)

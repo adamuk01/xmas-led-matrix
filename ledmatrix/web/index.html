@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LED matrix</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d0f14; color: #e6e8ee; font: 15px/1.4 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 4px 0 12px; }
+  h1 small { font-weight: 400; color: #8a90a0; margin-left: 8px; }
+  .screen { background: #07080c; border: 1px solid #23262f; border-radius: 10px; padding: 10px; }
+  canvas { display: block; width: 100%; height: auto; }
+  .controls { margin-top: 16px; display: grid; gap: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+  button { font: inherit; color: inherit; background: #1a1d26; border: 1px solid #2d313d;
+           border-radius: 8px; padding: 9px 10px; cursor: pointer; }
+  button:hover { background: #222633; }
+  button.on { background: #1f4d36; border-color: #2f7a55; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row input[type=range] { flex: 1; }
+  .row input[type=text] { flex: 1; font: inherit; color: inherit; background: #12141b;
+           border: 1px solid #2d313d; border-radius: 8px; padding: 9px 10px; min-width: 0; }
+  #power.off { background: #4d1f1f; border-color: #7a2f2f; }
+</style>
+</head>
+<body>
+<main>
+  <h1>LED matrix <small id="status">connecting…</small></h1>
+  <div class="screen"><canvas id="cv"></canvas></div>
+  <section class="controls">
+    <div id="effects" class="grid"></div>
+    <label class="row"><input type="checkbox" id="auto"> Auto playlist</label>
+    <label class="row">Brightness <input type="range" id="bri" min="0" max="100" value="50"><span id="briv">50%</span></label>
+    <div class="row"><input type="text" id="text" maxlength="120" placeholder="Scrolling message…"><button id="send">Show</button></div>
+    <div class="row"><button id="power">Turn off</button></div>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  const CELL = 22;
+  let W = 32, H = 16, state = null, dragging = false;
+
+  function resize() { cv.width = W * CELL; cv.height = H * CELL; }
+
+  async function api(path, body) {
+    const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                         body: JSON.stringify(body) } : {};
+    const r = await fetch(path, opt);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+    return r.json();
+  }
+
+  function draw(bytes) {
+    ctx.fillStyle = '#07080c';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    const rad = CELL * 0.36;
+    ctx.globalCompositeOperation = 'lighter';
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 3, r = bytes[i], g = bytes[i + 1], b = bytes[i + 2];
+      if (r + g + b > 60) {
+        ctx.beginPath();
+        ctx.arc(x * CELL + CELL / 2, y * CELL + CELL / 2, rad * 1.9, 0, 6.2832);
+        ctx.fillStyle = `rgba(${r},${g},${b},0.14)`;
+        ctx.fill();
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 3, r = bytes[i], g = bytes[i + 1], b = bytes[i + 2];
+      ctx.beginPath();
+      ctx.arc(x * CELL + CELL / 2, y * CELL + CELL / 2, rad, 0, 6.2832);
+      ctx.fillStyle = (r | g | b) ? `rgb(${r},${g},${b})` : '#15171d';
+      ctx.fill();
+    }
+  }
+
+  function apply(s) {
+    state = s;
+    if (s.width !== W || s.height !== H) { W = s.width; H = s.height; resize(); }
+    const box = $('effects');
+    if (box.children.length !== s.effects.length) {
+      box.textContent = '';
+      for (const e of s.effects) {
+        const b = document.createElement('button');
+        b.textContent = e.label; b.dataset.name = e.name;
+        b.onclick = () => post({ effect: e.name });
+        box.appendChild(b);
+      }
+    }
+    for (const b of box.children) b.classList.toggle('on', b.dataset.name === s.current && !s.auto);
+    $('auto').checked = s.auto;
+    if (!dragging) { $('bri').value = Math.round(s.brightness * 100); $('briv').textContent = Math.round(s.brightness * 100) + '%'; }
+    const p = $('power'); p.textContent = s.power ? 'Turn off' : 'Turn on'; p.classList.toggle('off', !s.power);
+    if (document.activeElement !== $('text')) $('text').placeholder = s.text || 'Scrolling message…';
+  }
+
+  async function post(body) {
+    try { apply(await api('/api/set', body)); } catch (e) { $('status').textContent = String(e.message || e); }
+  }
+
+  $('auto').onchange = e => post({ auto: e.target.checked });
+  $('power').onclick = () => post({ power: !(state && state.power) });
+  $('send').onclick = () => { const t = $('text').value.trim(); if (t) { post({ text: t }); $('text').value = ''; } };
+  $('text').onkeydown = e => { if (e.key === 'Enter') $('send').click(); };
+  const bri = $('bri');
+  bri.oninput = () => { dragging = true; $('briv').textContent = bri.value + '%'; };
+  bri.onchange = () => { dragging = false; post({ brightness: bri.value / 100 }); };
+
+  function connect() {
+    const es = new EventSource('/stream');
+    es.onopen = () => { $('status').textContent = 'live'; };
+    es.onerror = () => { $('status').textContent = 'reconnecting…'; };
+    es.onmessage = ev => {
+      const bin = atob(ev.data), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      if (bytes.length === W * H * 3) draw(bytes);
+    };
+  }
+
+  api('/api/state').then(s => { apply(s); resize(); connect(); })
+    .catch(() => { $('status').textContent = 'cannot reach the server'; });
+  setInterval(() => api('/api/state').then(apply).catch(() => {}), 3000);
+})();
+</script>
+</body>
+</html>

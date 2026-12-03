@@ -1,0 +1,26 @@
+# Example systemd unit: start the show at boot on a Raspberry Pi.
+#
+#   sudo cp ledmatrix.service /etc/systemd/system/
+#   sudo nano /etc/systemd/system/ledmatrix.service     # fix User, paths and the WLED IP
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now ledmatrix
+#   journalctl -u ledmatrix -f                          # watch the log
+#
+# --host 0.0.0.0 lets phones on your network open the control page
+# (http://<pi-address>:8080/).  There is no password, so only do that on a
+# network you trust.
+
+[Unit]
+Description=Christmas LED matrix
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/xmas-led-matrix
+ExecStart=/home/pi/xmas-led-matrix/.venv/bin/python -m ledmatrix --wled 192.168.1.102 --physical --start br --host 0.0.0.0 --brightness 0.4
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

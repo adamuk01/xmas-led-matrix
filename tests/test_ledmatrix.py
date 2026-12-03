@@ -1,0 +1,529 @@
+import datetime
+import http.client
+import json
+import socket
+import struct
+import unittest
+
+import numpy as np
+
+from ledmatrix.control import Controller
+from ledmatrix.effects import EFFECTS, countdown_text
+from ledmatrix.font import _CHARS, _DATA, render_text
+from ledmatrix.layout import Layout
+from ledmatrix.outputs import DDPOutput
+from ledmatrix.show import Show
+from ledmatrix.effects import GREETINGS
+from ledmatrix.font import _CHARS
+from ledmatrix.sprites import (
+    CHIMNEY, COLOURS, FLAKES, PENGUIN_SLIDE, PRESENT_SHAPES, SANTA, SANTA_LEGS, Sprite, bauble, skater,
+    snowman,
+)
+from ledmatrix.sim import FrameHub, SimServer
+
+
+class FontTests(unittest.TestCase):
+    def test_table_complete(self):
+        self.assertEqual(len(_CHARS), len(_DATA))
+        self.assertEqual(len(_CHARS), 59)
+
+    def test_letter_I_shape(self):
+        bm, owner = render_text("I")
+        self.assertEqual(bm.shape, (7, 6))  # 5 columns + 1 spacing
+        self.assertTrue(bm[:, 2].all())  # the stem is a full column
+        self.assertFalse(bm[:, 5].any())  # spacing column is blank
+        self.assertTrue(bm[0, 1] and bm[0, 3] and bm[6, 1] and bm[6, 3])  # serifs
+
+    def test_scale_and_fallback(self):
+        bm, owner = render_text("a~", scale=2)
+        self.assertEqual(bm.shape, (14, 24))
+        self.assertEqual(len(owner), 24)
+        q, _ = render_text("?", scale=2)
+        self.assertTrue(np.array_equal(bm[:, 12:], np.repeat(np.repeat(render_text("?")[0], 2, 0), 2, 1)))
+        self.assertEqual(q.shape, (14, 12))
+
+
+class LayoutTests(unittest.TestCase):
+    def test_maps_are_permutations(self):
+        for kw in (
+            {},
+            {"wiring": "rows"},
+            {"start": "br", "rotate_odd_panels": True},
+            {"wiring": "rows", "serpentine": False},
+            {"start": "tr", "wiring": "columns", "rotate_odd_panels": True},
+        ):
+            m = Layout(**kw).physical_index_map()
+            self.assertEqual(sorted(m.ravel().tolist()), list(range(512)), kw)
+
+    def test_default_wiring(self):
+        m = Layout().physical_index_map()
+        self.assertEqual(m[0, 0], 0)
+        self.assertEqual(m[7, 0], 7)  # first column runs down
+        self.assertEqual(m[7, 1], 8)  # second column starts at the bottom...
+        self.assertEqual(m[0, 1], 15)  # ...and runs up
+        self.assertEqual(m[0, 31], 255)  # column 31 ends at the top...
+        self.assertEqual(m[0, 32], 256)  # ...and the zig-zag carries on into panel 2
+        self.assertEqual(m[7, 32], 263)
+
+    def test_stacked_wiring(self):
+        m = Layout(width=32, height=16).physical_index_map()
+        self.assertEqual(sorted(m.ravel().tolist()), list(range(512)))
+        self.assertEqual(m[8, 0], 256)  # second panel continues the chain below
+
+    def test_validation(self):
+        with self.assertRaises(ValueError):
+            Layout(height=15)
+        with self.assertRaises(ValueError):
+            Layout(wiring="diagonal")
+
+
+class ShowTests(unittest.TestCase):
+    def test_every_effect_renders_in_range(self):
+        for cls in EFFECTS:
+            e = cls(64, 8, rng=np.random.default_rng(3))
+            t = 0.0
+            for _ in range(200):
+                f = e.render(t, 1 / 30)
+                t += 1 / 30
+                self.assertEqual(f.shape, (8, 64, 3), cls.name)
+                self.assertEqual(f.dtype, np.float32, cls.name)
+                self.assertGreaterEqual(float(f.min()), 0.0, cls.name)
+                self.assertLessEqual(float(f.max()), 1.0 + 1e-6, cls.name)
+
+    def test_test_pattern_corners(self):
+        e = next(c for c in EFFECTS if c.name == "test")(64, 8)
+        f = e.render(0.0, 0.0)
+        self.assertGreater(f[0, 0, 0], 0.9)  # red top-left
+        self.assertGreater(f[0, 63, 1], 0.85)  # green top-right
+        self.assertGreater(f[7, 0, 2], 0.9)  # blue bottom-left
+
+    def test_playlist_advances_and_fades(self):
+        s = Show(64, 8, playlist=[("candy", 1), ("rainbow", 30)], seed=1)
+        self.assertEqual(s.current, "candy")
+        t = 0.0
+        for _ in range(35):
+            s.render(t, 1 / 30)
+            t += 1 / 30
+        self.assertEqual(s.current, "rainbow")
+        self.assertIsNotNone(s._prev)  # still cross-fading
+        for _ in range(40):
+            s.render(t, 1 / 30)
+            t += 1 / 30
+        self.assertIsNone(s._prev)
+
+    def test_select_stops_auto(self):
+        s = Show(64, 8, seed=1)
+        s.select("snow")
+        self.assertFalse(s.auto)
+        self.assertEqual(s.current, "snow")
+        with self.assertRaises(KeyError):
+            s.select("nope")
+
+    def test_countdown_text(self):
+        self.assertEqual(countdown_text(datetime.date(2026, 12, 25)), "MERRY CHRISTMAS")
+        self.assertEqual(countdown_text(datetime.date(2026, 12, 24)), "1 SLEEP TO CHRISTMAS")
+        self.assertEqual(countdown_text(datetime.date(2026, 11, 26)), "29 SLEEPS TO CHRISTMAS")
+        self.assertEqual(countdown_text(datetime.date(2026, 12, 26)), "364 SLEEPS TO CHRISTMAS")
+
+
+class SpriteTests(unittest.TestCase):
+    def test_blit_and_clipping(self):
+        sp = Sprite(["RR", "R."], {"R": (1.0, 0.0, 0.0)})
+        f = np.zeros((4, 4, 3), np.float32)
+        sp.blit(f, 1, 1)
+        self.assertEqual(f[1, 1, 0], 1.0)
+        self.assertEqual(f[1, 2, 0], 1.0)
+        self.assertEqual(f[2, 1, 0], 1.0)
+        self.assertEqual(f[2, 2, 0], 0.0)  # transparent pixel leaves the frame alone
+        for x, y in ((-1, -1), (3, 3), (-5, 0), (0, 9), (4, 4)):  # partly or fully off-screen
+            sp.blit(np.zeros((4, 4, 3), np.float32), x, y)
+        g = np.zeros((4, 4, 3), np.float32)
+        sp.blit(g, -1, 0)  # only the right-hand column of the sprite is visible
+        self.assertEqual(g[0, 0, 0], 1.0)
+        self.assertEqual(g[1, 0, 0], 0.0)
+
+    def test_flip_scale_and_errors(self):
+        sp = Sprite(["R.", ".."], {"R": (1.0, 0.0, 0.0)})
+        self.assertTrue(sp.flipped().mask[0, 1])
+        f = np.zeros((4, 4, 3), np.float32)
+        sp.blit(f, 0, 0, scale=2)
+        self.assertEqual(int((f[:, :, 0] > 0).sum()), 4)  # one pixel became a 2x2 block
+        with self.assertRaises(ValueError):
+            Sprite(["Q"])
+
+    def test_art_is_consistent(self):
+        for frame in SANTA:
+            self.assertEqual((frame.height, frame.width), (8, 7))
+        self.assertIn("C", COLOURS)
+
+
+class SceneTests(unittest.TestCase):
+    def effect(self, name, w=64, h=8):
+        cls = next(c for c in EFFECTS if c.name == name)
+        return cls(w, h, rng=np.random.default_rng(2))
+
+    def test_every_effect_other_sizes(self):
+        for w, h in ((32, 16), (16, 8), (96, 8)):
+            for cls in EFFECTS:
+                e = cls(w, h, rng=np.random.default_rng(1))
+                t = 0.0
+                for _ in range(120):
+                    f = e.render(t, 1 / 30)
+                    t += 1 / 30
+                    self.assertEqual(f.shape, (h, w, 3), (cls.name, w, h))
+                    self.assertGreaterEqual(float(f.min()), 0.0, (cls.name, w, h))
+                    self.assertLessEqual(float(f.max()), 1.0 + 1e-6, (cls.name, w, h))
+
+    def test_sleigh_moves_right(self):
+        e = self.effect("sleigh")
+        body = np.array(COLOURS["D"], np.float32)
+
+        def mean_x_at(seconds):
+            e.reset()
+            frame = None
+            for _ in range(int(seconds * 30)):
+                frame = e.render(0.0, 1 / 30)
+            hit = np.isclose(frame, body, atol=0.01).all(axis=2)
+            self.assertTrue(hit.any(), "sleigh body should be on screen")
+            return np.nonzero(hit)[1].mean()
+
+        self.assertLess(mean_x_at(2.0), mean_x_at(3.0))
+
+    def test_santa_phrase_fits_width(self):
+        self.assertEqual(self.effect("santa", 64, 8).phrase, "HO HO HO")
+        self.assertEqual(self.effect("santa", 32, 8).phrase, "HO")
+        self.assertIsNone(self.effect("santa", 12, 8).phrase)
+
+    def test_santa_types_out_text(self):
+        e = self.effect("santa")
+        first = e.render(0.0, 0.0)
+        for _ in range(60):
+            last = e.render(0.0, 1 / 30)  # about 2 s: several letters shown
+        self.assertGreater(int((last[:, 20:] > 0.5).any(axis=2).sum()), int((first[:, 20:] > 0.5).any(axis=2).sum()))
+
+    def test_new_sprites_are_rectangular(self):
+        for name, rows in PRESENT_SHAPES.items():
+            self.assertEqual(len({len(r) for r in rows}), 1, name)
+        for frame in snowman((1.0, 0.0, 0.0)):
+            self.assertEqual((frame.height, frame.width), (8, 9))
+        self.assertEqual([len(f) for f in FLAKES], [2, 2, 1])
+        self.assertEqual([f[0].height for f in FLAKES], [7, 5, 3])
+
+    def test_snowmen_take_turns(self):
+        e = self.effect("snowmen")
+        self.assertEqual(e.n, 3)
+        scarves = {tuple(m[0].rgb[4, 3]) for m in e.men}  # the scarf pixel of each snowman
+        self.assertEqual(len(scarves), 3)
+        e.render(0.0, 0.0)
+        a = e.render(0.0, 0.3)   # snowman 0 waving (odd or even beat)
+        b = e.render(0.0, 0.2)
+        self.assertFalse(np.array_equal(a, b), "the active snowman should wave")
+
+    def test_presents_wrap_off_screen(self):
+        for w, h in ((64, 8), (32, 16), (16, 8)):
+            e = SceneTests.effect(self, "presents", w, h)
+            self.assertGreaterEqual(e.length - e.maxw, e.w, (w, h))
+        e = self.effect("presents")
+        first, later = e.render(0.0, 0.0), None
+        for _ in range(90):
+            later = e.render(0.0, 1 / 30)
+        self.assertFalse(np.array_equal(first, later))
+        self.assertGreater(float(later.sum()), 10.0)
+
+    def test_flakes_stay_in_play(self):
+        e = self.effect("flakes")
+        for _ in range(600):
+            e.render(0.0, 1 / 30)
+        for kind, x, y, vy, *_ in e.flakes:
+            self.assertGreater(y, -e.sizes[kind] - 1)
+            self.assertLess(y, e.h)
+        self.assertEqual(sorted({f[0] for f in e.flakes}), [0, 1, 2])
+
+    def test_rink_sprites(self):
+        self.assertEqual((PENGUIN_SLIDE.height, PENGUIN_SLIDE.width), (4, 8))
+        for fr in skater((0.0, 0.0, 1.0)):
+            self.assertEqual((fr.height, fr.width), (7, 5))
+
+    def test_greetings_font_and_no_dead_air(self):
+        for phrase in GREETINGS:
+            self.assertTrue(set(phrase) <= set(_CHARS), phrase)  # no '?' fallbacks
+        e = self.effect("greetings")
+        seen = set()
+        for i in range(30 * 40):  # 40 seconds
+            f = e.render(0.0, 1 / 30)
+            if i > 30:
+                self.assertTrue(bool((f.max(axis=2) > 0.6).any()), f"blank frame at {i}")
+            seen.add(e.next)
+        self.assertGreater(len(seen), 5)  # it moves on through the languages
+
+    def test_greetings_wraps_the_whole_list(self):
+        e = self.effect("greetings")
+        for _ in range(30 * 400):
+            e.render(0.0, 1 / 30)
+        self.assertLess(e.next, len(GREETINGS))
+
+    def test_snowball_fight_takes_turns_and_hits(self):
+        e = self.effect("snowballs")
+        turns, phases, hits, misses = set(), set(), 0, 0
+        for _ in range(30 * 90):
+            f = e.render(0.0, 1 / 30)
+            self.assertEqual(f.shape, (8, 64, 3))
+            self.assertTrue(0.0 <= float(f.min()) and float(f.max()) <= 1.0 + 1e-6)
+            turns.add(e.turn)
+            phases.add(e.phase)
+            if e.phase == "fly" and e.ptime < 1 / 30:
+                hits += e.ball["hit"]
+                misses += not e.ball["hit"]
+        self.assertEqual(turns, {0, 1})
+        self.assertEqual(phases, {"wind", "fly", "after"})
+        self.assertGreater(hits, 0)
+        self.assertGreater(misses, 0)
+
+    def test_snowball_arc_stays_on_the_display(self):
+        e = self.effect("snowballs")
+        for _ in range(30 * 60):
+            e.render(0.0, 1 / 30)
+            if e.phase == "fly":
+                for u in (0.0, 0.25, 0.5, 0.75, 1.0):
+                    _, y = e._pos(u)
+                    self.assertGreaterEqual(y, -0.01)
+                    self.assertLessEqual(y, e.h)
+
+    def test_rink_has_ice_and_moving_actors(self):
+        e = self.effect("rink")
+        a = e.render(0.0, 1 / 30)
+        self.assertGreater(float(a[-1].sum()), 5.0)  # the ice row is lit
+        for _ in range(60):
+            b = e.render(0.0, 1 / 30)
+        self.assertFalse(np.array_equal(a[:-1], b[:-1]))
+
+    def test_chimney_sprites_fit_the_display(self):
+        self.assertEqual(CHIMNEY.width, 8)
+        for legs in SANTA_LEGS:
+            self.assertEqual(legs.width, 8)
+        # legs + chimney + one row of roof fill an 8-row display exactly
+        self.assertEqual(SANTA_LEGS[0].height + CHIMNEY.height + 1, 8)
+
+    def test_aurora_is_green_with_snowy_hills(self):
+        e = self.effect("aurora")
+        greens = []
+        for _ in range(30 * 20):
+            f = e.render(0.0, 1 / 30)
+            greens.append(float(f[:4, :, 1].mean() - f[:4, :, 0].mean()))
+        self.assertGreater(float(np.mean(greens)), 0.02)  # mostly green, not red
+        self.assertTrue(bool((f[-1].max(axis=1) > 0.2).all()))  # the hills reach every column
+        g = e.render(0.0, 1.0)
+        self.assertFalse(np.array_equal(f, g))
+
+    def test_chimney_kicks_puffs_and_speaks(self):
+        e = self.effect("chimney")
+        self.assertGreaterEqual(len(e.phrases), 4)
+        first = e.render(0.0, 0.0)
+        for _ in range(45):
+            later = e.render(0.0, 1 / 30)
+        self.assertFalse(np.array_equal(first, later))
+        self.assertGreater(len(e.puffs), 0)
+        # on a narrow display the speech simply has no room, but it must still run
+        narrow = self.effect("chimney", 16, 8)
+        for _ in range(60):
+            narrow.render(0.0, 1 / 30)
+        self.assertEqual(narrow.phrases, [])
+
+    def test_baubles(self):
+        e = self.effect("baubles")
+        self.assertEqual(e.n, 7)
+        cols = [tuple(np.round(sp.rgb[3, 0], 2)) for sp in e.sprites]
+        self.assertTrue(all(a != b for a, b in zip(cols, cols[1:])), "neighbours differ in colour")
+        first = e.render(0.0, 0.0)
+        gap = first[:, 9]  # a column between the first two baubles: just background
+        self.assertTrue(bool((gap[:, 1] > gap[:, 0]).all() and (gap[:, 1] > gap[:, 2]).all()))  # green
+        glints = 0
+        for _ in range(30 * 20):
+            f = e.render(0.0, 1 / 30)
+            self.assertTrue(0.0 <= float(f.min()) and float(f.max()) <= 1.0 + 1e-6)
+            glints += sum(g > 0 for g in e.glint)
+        self.assertGreater(glints, 0)
+        self.assertFalse(np.array_equal(first, f))
+
+    def test_bauble_sprites(self):
+        for pattern in ("plain", "band", "dots"):
+            sp = bauble((1.0, 0.0, 0.0), pattern)
+            self.assertEqual((sp.height, sp.width), (7, 6))
+        with self.assertRaises(ValueError):
+            bauble((1.0, 0.0, 0.0), "stripes")
+
+    def test_santas_legs_are_thick(self):
+        for legs in SANTA_LEGS:
+            for row in legs.mask[:3]:  # each leg is at least two pixels wide
+                runs = np.diff(np.flatnonzero(np.diff(np.r_[0, row.astype(int), 0])))[::2]
+                self.assertTrue((runs >= 2).all(), runs)
+
+    def test_elves_wrap_off_screen(self):
+        e = self.effect("elves")
+        self.assertGreaterEqual(e.period, e.w + e.elf_w)
+        self.assertEqual(len(e.elves), 5)
+
+
+class ControllerTests(unittest.TestCase):
+    def make(self):
+        layout = Layout()
+        return Controller(Show(64, 8, seed=1), layout, brightness=0.5)
+
+    def test_apply_and_output(self):
+        c = self.make()
+        c.apply({"effect": "tree", "brightness": 0.25})
+        self.assertEqual(c.show.current, "tree")
+        self.assertFalse(c.show.auto)
+        out = c.to_output(np.ones((8, 64, 3), np.float32))
+        self.assertEqual(out.dtype, np.uint8)
+        self.assertEqual(int(out[0, 0, 0]), 64)
+        c.apply({"power": False})
+        self.assertEqual(int(c.to_output(np.ones((8, 64, 3), np.float32)).max()), 0)
+
+    def test_power_listener(self):
+        c = self.make()
+        seen = []
+        c.add_power_listener(seen.append)
+        c.apply({"power": False})
+        c.apply({"power": False})
+        c.apply({"power": True})
+        self.assertEqual(seen, [False, True])
+
+    def test_rejects_bad_input(self):
+        c = self.make()
+        for bad in (
+            {"effect": "nope"},
+            {"brightness": 2},
+            {"brightness": True},
+            {"power": "yes"},
+            {"auto": 1},
+            {"text": ""},
+            {"text": "x" * 500},
+            [],
+        ):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                c.apply(bad)
+        self.assertEqual(c.brightness, 0.5)  # nothing half-applied
+
+    def test_text(self):
+        c = self.make()
+        c.apply({"text": "Hello Adam"})
+        self.assertEqual(c.show.current, "text")
+        self.assertEqual(c.show.effects["text"].text, "Hello Adam")
+
+
+class DDPTests(unittest.TestCase):
+    def listen(self):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.bind(("127.0.0.1", 0))
+        sock.settimeout(2)
+        return sock, sock.getsockname()[1]
+
+    def test_packets(self):
+        rx, port = self.listen()
+        out = DDPOutput("127.0.0.1", Layout(), gamma=1.0, port=port, json_control=False)
+        frame = (np.arange(8 * 64 * 3) % 251).astype(np.uint8).reshape(8, 64, 3)
+        out.send(frame)
+        packets = [rx.recvfrom(2048)[0], rx.recvfrom(2048)[0]]
+        hdr = [struct.unpack("!BBBBIH", p[:10]) for p in packets]
+        self.assertEqual(hdr[0][0], 0x40)  # version 1, no push
+        self.assertEqual(hdr[1][0], 0x41)  # version 1, push on the last packet
+        self.assertEqual([h[4] for h in hdr], [0, 1440])  # byte offsets
+        self.assertEqual([h[5] for h in hdr], [1440, 96])  # lengths
+        self.assertEqual(hdr[0][1], hdr[1][1])  # same sequence number
+        self.assertEqual(b"".join(p[10:] for p in packets), frame.tobytes())
+        out.close()
+        rx.close()
+
+    def test_physical_order_and_gamma(self):
+        rx, port = self.listen()
+        layout = Layout()
+        out = DDPOutput("127.0.0.1", layout, mode="physical", gamma=2.2, port=port, json_control=False)
+        frame = np.zeros((8, 64, 3), np.uint8)
+        frame[7, 1] = (255, 128, 0)  # panel 1, column 1, bottom -> LED number 8
+        out.send(frame)
+        data = b"".join(rx.recvfrom(2048)[0][10:] for _ in range(2))
+        px = np.frombuffer(data, np.uint8).reshape(-1, 3)
+        self.assertEqual(tuple(px[8]), (255, int(round(255 * (128 / 255) ** 2.2)), 0))
+        self.assertEqual(int((px.sum(axis=1) > 0).sum()), 1)
+        out.close()
+        rx.close()
+
+    def test_sequence_wraps(self):
+        rx, port = self.listen()
+        out = DDPOutput("127.0.0.1", Layout(), port=port, json_control=False)
+        seen = []
+        for _ in range(17):
+            out.send(np.zeros((8, 64, 3), np.uint8))
+            seen.append(rx.recvfrom(2048)[0][1])
+            rx.recvfrom(2048)
+        self.assertEqual(seen[:3], [1, 2, 3])
+        self.assertEqual(seen[14], 15)
+        self.assertEqual(seen[15], 1)
+        out.close()
+        rx.close()
+
+
+class ServerTests(unittest.TestCase):
+    def setUp(self):
+        layout = Layout()
+        self.ctrl = Controller(Show(64, 8, seed=1), layout)
+        self.hub = FrameHub()
+        self.server = SimServer(self.ctrl, self.hub, host="127.0.0.1", port=0)
+        self.server.start()
+        self.port = self.server.port
+
+    def tearDown(self):
+        self.server.stop()
+
+    def request(self, method, path, body=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request(method, path, body=body, headers=headers or {})
+        resp = conn.getresponse()
+        data = resp.read()
+        conn.close()
+        return resp.status, data
+
+    def test_page_and_state(self):
+        status, body = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"<canvas", body)
+        status, body = self.request("GET", "/api/state")
+        state = json.loads(body)
+        self.assertEqual((state["width"], state["height"]), (64, 8))
+        self.assertIn("tree", [e["name"] for e in state["effects"]])
+
+    def test_set_effect_and_errors(self):
+        js = {"Content-Type": "application/json"}
+        status, body = self.request("POST", "/api/set", json.dumps({"effect": "snow", "brightness": 0.3}), js)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["current"], "snow")
+        self.assertEqual(self.ctrl.brightness, 0.3)
+        status, _ = self.request("POST", "/api/set", json.dumps({"effect": "x"}), js)
+        self.assertEqual(status, 400)
+        status, _ = self.request("POST", "/api/set", "not json", js)
+        self.assertEqual(status, 400)
+        status, _ = self.request("POST", "/api/set", json.dumps({"power": False}), {"Content-Type": "text/plain"})
+        self.assertEqual(status, 415)
+        self.assertTrue(self.ctrl.power)
+        status, _ = self.request("GET", "/nope")
+        self.assertEqual(status, 404)
+
+    def test_stream_delivers_frame(self):
+        self.hub.publish(np.full((8, 64, 3), 7, np.uint8))
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", "/stream")
+        resp = conn.getresponse()
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.getheader("Content-Type"), "text/event-stream")
+        line = resp.fp.readline()
+        self.assertTrue(line.startswith(b"data: "))
+        import base64
+
+        raw = base64.b64decode(line[6:].strip())
+        self.assertEqual(raw, bytes([7]) * (8 * 64 * 3))
+        conn.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
