@@ -199,3 +199,8 @@ See `ledmatrix.service` for a systemd unit. It already has the flags used on thi
   `--physical --start br` settings are confirmed on it. The packet format, frame
   rate and controls are also covered by the tests, which use a fake WLED
   listener. Some of the newer scenes have only been checked in the simulator.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Reuse it, change it, build your own. If you wire up
+mains-powered parts or a power supply, check your work carefully and keep the fuses in.
