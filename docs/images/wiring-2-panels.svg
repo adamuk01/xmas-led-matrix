@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="360" viewBox="0 0 720 360" font-family="Helvetica, Arial, sans-serif">
+<title>Wiring: one 5 V supply, two LED panels and one controller</title>
+<desc>The supply feeds a +5 V and a 0 V WAGO block. Each panel takes power from the blocks through its own 5 A fuse, and the controller through a 2 A fuse. GPIO16 sends data and GND only to panel 1, which chains to panel 2.</desc>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M2 1L8 5L2 9" fill="none" stroke="#1f6fd0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker>
+</defs>
+<rect width="720" height="360" fill="#ffffff"/>
+<g stroke-linecap="round" fill="none">
+<!-- supply to blocks -->
+<line x1="130" y1="100" x2="190" y2="100" stroke="#d62d2d" stroke-width="3"/>
+<line x1="130" y1="160" x2="190" y2="160" stroke="#555" stroke-width="3"/>
+<!-- block to panel 1 -->
+<line x1="320" y1="70" x2="480" y2="70" stroke="#d62d2d" stroke-width="3"/>
+<line x1="320" y1="90" x2="480" y2="90" stroke="#555" stroke-width="3"/>
+<!-- block to panel 2 -->
+<line x1="320" y1="170" x2="480" y2="170" stroke="#d62d2d" stroke-width="3"/>
+<line x1="320" y1="190" x2="480" y2="190" stroke="#555" stroke-width="3"/>
+<!-- block to controller -->
+<path d="M250 190 V265 H300" stroke="#d62d2d" stroke-width="3"/>
+<path d="M215 190 V290 H300" stroke="#555" stroke-width="3"/>
+<!-- panel1 -> panel2 data -->
+<line x1="560" y1="120" x2="560" y2="148" stroke="#1f6fd0" stroke-width="2.5" marker-end="url(#a)"/>
+<!-- controller -> panel 1 data -->
+<path d="M410 272 H650 V95 H632" stroke="#1f6fd0" stroke-width="2.5" marker-end="url(#a)"/>
+<path d="M410 292 H665 V105 H632" stroke="#555" stroke-width="2.5" stroke-dasharray="1 0"/>
+</g>
+<!-- boxes -->
+<rect x="30" y="70" width="100" height="120" rx="8" fill="#eee" stroke="#888"/>
+<text x="80" y="125" text-anchor="middle" font-size="16" font-weight="bold">PSU</text>
+<text x="80" y="146" text-anchor="middle" font-size="12">5 V 10 A</text>
+<rect x="190" y="50" width="130" height="140" rx="8" fill="#eee" stroke="#888"/>
+<text x="255" y="112" text-anchor="middle" font-size="16" font-weight="bold">WAGO</text>
+<text x="255" y="132" text-anchor="middle" font-size="12">+5 V and 0 V</text>
+<text x="255" y="148" text-anchor="middle" font-size="12">blocks</text>
+<rect x="385" y="62" width="40" height="16" rx="3" fill="#fff" stroke="#888"/><text x="405" y="74" text-anchor="middle" font-size="11">5 A</text>
+<rect x="385" y="162" width="40" height="16" rx="3" fill="#fff" stroke="#888"/><text x="405" y="174" text-anchor="middle" font-size="11">5 A</text>
+<rect x="480" y="55" width="150" height="65" rx="8" fill="#dff3ef" stroke="#2a9d8f"/>
+<text x="555" y="82" text-anchor="middle" font-size="15" font-weight="bold">Panel 1</text>
+<text x="555" y="102" text-anchor="middle" font-size="12">middle pads: power</text>
+<text x="555" y="115" text-anchor="middle" font-size="11">DIN end: data</text>
+<rect x="480" y="150" width="150" height="65" rx="8" fill="#dff3ef" stroke="#2a9d8f"/>
+<text x="555" y="177" text-anchor="middle" font-size="15" font-weight="bold">Panel 2</text>
+<text x="555" y="197" text-anchor="middle" font-size="12">middle pads: power</text>
+<text x="555" y="210" text-anchor="middle" font-size="11">DOUT: not used</text>
+<rect x="238" y="257" width="40" height="16" rx="3" fill="#fff" stroke="#888"/><text x="258" y="269" text-anchor="middle" font-size="11">2 A</text>
+<rect x="300" y="245" width="110" height="60" rx="8" fill="#ece6f7" stroke="#7a5ac0"/>
+<text x="355" y="272" text-anchor="middle" font-size="15" font-weight="bold">Controller</text>
+<text x="355" y="291" text-anchor="middle" font-size="12">ESP32, WLED</text>
+<text x="500" y="265" font-size="11" fill="#1f6fd0">GPIO16, data (D)</text>
+<text x="500" y="308" font-size="11" fill="#555">GND (G)</text>
+<!-- legend -->
+<line x1="30" y1="338" x2="58" y2="338" stroke="#d62d2d" stroke-width="3"/><text x="64" y="342" font-size="12">+5 V (fused)</text>
+<line x1="170" y1="338" x2="198" y2="338" stroke="#555" stroke-width="3"/><text x="204" y="342" font-size="12">0 V / GND</text>
+<line x1="300" y1="338" x2="328" y2="338" stroke="#1f6fd0" stroke-width="2.5"/><text x="334" y="342" font-size="12">Data lead: data and GND only, red wire insulated</text>
+</svg>

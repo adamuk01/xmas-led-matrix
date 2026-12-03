@@ -49,9 +49,11 @@ a multimeter.
 
 ### Wiring map
 
+![Wiring: one supply, two panels and the controller](images/wiring-2-panels.png)
+
 | From | To |
 |---|---|
-| Controller GPIO16 terminals (G, D, V) | panel 1 DIN lead: GND to G, DIN to D, 5 V to V |
+| Controller GPIO16 terminals (G, D) | panel 1 DIN lead: GND to G, DIN to D. Leave the red 5 V wire out of the V terminal and insulate its end |
 | Panel 1 DOUT plug | panel 2 DIN plug |
 | Panel 2 DOUT plug | not used (tape it up) |
 | Each panel's middle bare red / black pair | the +5 V block (through its own 5 A fuse) and the 0 V block |
@@ -59,6 +61,12 @@ a multimeter.
 
 The controller's two LED outputs are GPIO16 (the G / D / V terminals) and GPIO2.
 Only GPIO16 is used, and both panels chain on that single data line.
+
+The controller's V terminal just passes through the controller's own 5 V input,
+so it is not a power source for the panels. Data leads carry only GND and data;
+the panels get their power from the blocks. Keeping the red wire disconnected
+also matters if you later add a second supply, because joining the + sides of
+two supplies is harmful.
 
 ## Mounting
 
