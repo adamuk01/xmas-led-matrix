@@ -128,6 +128,7 @@ stop it calling WLED's JSON API.
 | `text` | scrolling message in red, green, gold and white (`--text "..."`) |
 | `twinkle` | random fairy-light sparkles |
 | `candy` | a row of striped candy canes (red and white, every third peppermint green) hopping in a wave, glinting and now and then twirling round |
+| `eyes` | a pair of big googly eyes, like the LED eyes on the back of a lorry, one per panel: they glance about, blink, wink, roll, go cross-eyed, get sleepy, cross or startled, and follow a snowflake as it drifts down between them |
 | `countdown` | "N SLEEPS TO CHRISTMAS", worked out from today's date |
 | `rainbow` | colour test |
 | `test` | orientation test pattern |
