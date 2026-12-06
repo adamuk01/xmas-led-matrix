@@ -3,7 +3,7 @@
 A silly Christmas LED display: two flexible 8x32 WS2812B panels side by side
 (64x8, 512 LEDs) driven by an ESP32 running WLED, with animations written in
 Python. Santa's sleigh, snowmen, a snowball fight, a penguin and skater,
-baubles, northern lights and more, with Merry Christmas in 15 languages.
+baubles, a flaming Christmas pudding and more, with Merry Christmas in 15 languages.
 
 ![Preview of some of the scenes](docs/preview.gif)
 
@@ -121,13 +121,13 @@ stop it calling WLED's JSON API.
 | `snowballs` | two snowmen lob snowballs at each other; some hit (with a splat), some miss |
 | `rink` | a penguin belly-slides one way while a skater glides the other, leaving trails on the ice |
 | `greetings` | Merry Christmas in 15 languages, one after another (edit the `GREETINGS` list in `effects.py`) |
-| `aurora` | slow green, teal and purple northern-lights curtains over snowy hills |
+| `pudding` | three Christmas puddings with holly, set alight: blue brandy flames whoosh up, flicker with golden tips and slowly die down |
 | `chimney` | Santa's legs kick out of a chimney, puffing soot, while he calls "HELP!", "OH NO!" and "STUCK!" |
 | `baubles` | big baubles in every colour (plain, striped and spotted) bob and sway on a green fir background, glinting |
 | `snow` | snowfall over a dark blue sky |
 | `text` | scrolling message in red, green, gold and white (`--text "..."`) |
 | `twinkle` | random fairy-light sparkles |
-| `candy` | moving red and white candy-cane stripes |
+| `candy` | a row of striped candy canes (red and white, every third peppermint green) hopping in a wave, glinting and now and then twirling round |
 | `countdown` | "N SLEEPS TO CHRISTMAS", worked out from today's date |
 | `rainbow` | colour test |
 | `test` | orientation test pattern |
@@ -139,7 +139,7 @@ The default playlist cycles through all of these except `rainbow` and `test`, wi
 
 Pictures are drawn as text in `ledmatrix/sprites.py`: one string per row, a
 letter per colour and a full stop for "see-through". Santa, the sleigh, the
-reindeer, the elves, the snowmen, the snowflakes, the presents, the penguin, the skater, the chimney and the baubles are all made this way, so changing them is just editing
+reindeer, the elves, the snowmen, the snowflakes, the presents, the penguin, the skater, the chimney, the baubles, the pudding and the candy canes are all made this way, so changing them is just editing
 the letters. For example, a little gift box:
 
 ```python

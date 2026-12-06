@@ -12,7 +12,7 @@ DEFAULT_PLAYLIST = [
     ("sleigh", 16),
     ("text", 16),
     ("snowmen", 12),
-    ("aurora", 18),
+    ("pudding", 18),
     ("twinkle", 10),
     ("presents", 14),
     ("santa", 10),
@@ -24,7 +24,7 @@ DEFAULT_PLAYLIST = [
     ("rink", 16),
     ("greetings", 30),
     ("snow", 8),
-    ("candy", 8),
+    ("candy", 12),
     ("countdown", 18),
 ]
 
