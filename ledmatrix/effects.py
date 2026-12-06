@@ -1607,5 +1607,5 @@ class TestPattern(Effect):
 
 
 EFFECTS = [
-    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Countdown, Rainbow, TestPattern,
+    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, Countdown, Rainbow, TestPattern,
 ]
