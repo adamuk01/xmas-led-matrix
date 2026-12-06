@@ -16,8 +16,8 @@ from ledmatrix.show import Show
 from ledmatrix.effects import GREETINGS
 from ledmatrix.font import _CHARS
 from ledmatrix.sprites import (
-    CHIMNEY, COLOURS, FLAKES, PENGUIN_SLIDE, PRESENT_SHAPES, SANTA, SANTA_LEGS, Sprite, bauble, skater,
-    snowman,
+    CANE_HEIGHT, CANE_WIDTH, CHIMNEY, COLOURS, FLAKES, PENGUIN_SLIDE, PRESENT_SHAPES, SANTA, SANTA_LEGS, Sprite, bauble, candy_cane,
+    skater, snowman,
 )
 from ledmatrix.sim import FrameHub, SimServer
 
@@ -304,16 +304,38 @@ class SceneTests(unittest.TestCase):
         # legs + chimney + one row of roof fill an 8-row display exactly
         self.assertEqual(SANTA_LEGS[0].height + CHIMNEY.height + 1, 8)
 
-    def test_aurora_is_green_with_snowy_hills(self):
-        e = self.effect("aurora")
-        greens = []
-        for _ in range(30 * 20):
+    def test_pudding_flames_are_blue_and_flare(self):
+        e = self.effect("pudding")
+        self.assertEqual(e.n, 3)
+        blues = []
+        for _ in range(int(30 * e.CYCLE)):
             f = e.render(0.0, 1 / 30)
-            greens.append(float(f[:4, :, 1].mean() - f[:4, :, 0].mean()))
-        self.assertGreater(float(np.mean(greens)), 0.02)  # mostly green, not red
-        self.assertTrue(bool((f[-1].max(axis=1) > 0.2).all()))  # the hills reach every column
-        g = e.render(0.0, 1.0)
-        self.assertFalse(np.array_equal(f, g))
+            top = f[: e.y0 + e.k]  # above and around the top of the puddings
+            blues.append(float(top[:, :, 2].mean() - top[:, :, 0].mean()))
+        self.assertGreater(float(np.mean(blues)), 0.0)  # brandy burns blue, not red
+        blaze = [e._blaze(0)]
+        for _ in range(int(30 * e.CYCLE)):
+            e.clock += 1 / 30
+            blaze.append(e._blaze(0))
+        self.assertGreater(max(blaze), 1.2)  # the whoosh when it's lit
+        self.assertLess(min(blaze), 0.6)  # and it dies down before the next lighting
+        self.assertTrue(bool((f[-1].max(axis=1) > 0.2).any()))  # plates on the bottom row
+
+    def test_candy_canes_are_striped_hooks(self):
+        cane = candy_cane()
+        self.assertEqual((cane.height, cane.width), (CANE_HEIGHT, CANE_WIDTH))
+        reds = cane.mask & (cane.rgb[:, :, 1] < 0.5)
+        whites = cane.mask & (cane.rgb[:, :, 1] > 0.5)
+        self.assertGreater(int(reds.sum()), 5)
+        self.assertGreater(int(whites.sum()), 5)
+        self.assertTrue(cane.mask[1:3, -1].all())  # the hook curls down on the right
+        self.assertFalse(cane.mask[3:, -1].any())
+        e = self.effect("candy")
+        self.assertGreaterEqual(e.n, 6)
+        a = e.render(0.0, 1 / 30)
+        for _ in range(20):
+            b = e.render(0.0, 1 / 30)
+        self.assertFalse(np.array_equal(a, b))  # they hop
 
     def test_chimney_kicks_puffs_and_speaks(self):
         e = self.effect("chimney")

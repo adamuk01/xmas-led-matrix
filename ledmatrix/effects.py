@@ -12,8 +12,8 @@ import numpy as np
 
 from .font import render_text
 from .sprites import (
-    CHIMNEY, FLAKES, PENGUIN_SLIDE, PRESENT_COLOURS, PRESENT_SHAPES, REINDEER, SANTA, SANTA_LEGS,
-    SLEIGH, bauble, elf, present, skater, snowman,
+    CANE_HEIGHT, CANE_WIDTH, CHIMNEY, FLAKES, PENGUIN_SLIDE, PRESENT_COLOURS, PRESENT_SHAPES, PUDDING,
+    PUDDING_HOLLY, REINDEER, SANTA, SANTA_LEGS, SLEIGH, bauble, candy_cane, elf, present, skater, snowman,
 )
 
 RED = np.array([1.0, 0.08, 0.05], np.float32)
@@ -175,17 +175,6 @@ class Tree(Effect):
         ):
             f[y, x] = col * (0.25 + 0.75 * (0.5 + 0.5 * np.sin(t * sp + ph)))
         return np.clip(f, 0, 1)
-
-
-class Candy(Effect):
-    name = "candy"
-    label = "Candy cane"
-
-    def render(self, t, dt):
-        yy, xx = np.mgrid[0 : self.h, 0 : self.w]
-        s = np.sin((xx + yy) * 0.9 - t * 3.0)
-        mix = np.clip(s * 3 + 0.5, 0, 1)[..., None].astype(np.float32)
-        return (RED * (1 - mix) + WHITE * 0.9 * mix).astype(np.float32)
 
 
 class Rainbow(Effect):
@@ -769,52 +758,153 @@ class Rink(_Scene):
         return np.clip(f, 0, 1)
 
 
-class Aurora(Effect):
-    """Northern lights: slow green, teal and purple curtains over snowy hills."""
+class Candy(_Scene):
+    """A row of real striped candy canes, hooks this way and that, hopping in
+    a wave; now and then one twirls round, and the hooks glint."""
 
-    name = "aurora"
-    label = "Northern lights"
-    GREEN = np.array([0.10, 1.00, 0.35], np.float32)
-    TEAL = np.array([0.05, 0.75, 0.80], np.float32)
-    PURPLE = np.array([0.65, 0.20, 0.95], np.float32)
-    HILL = np.array([0.22, 0.30, 0.48], np.float32)
-    HILL_EDGE = np.array([0.45, 0.55, 0.80], np.float32)
+    name = "candy"
+    label = "Candy canes"
+    STRIPES = [RED, RED, np.array([0.05, 0.80, 0.15], np.float32)]  # every third is peppermint green
 
     def __init__(self, width, height, rng=None):
         super().__init__(width, height, rng)
-        self.clock = 0.0
-        n = max(8, width * height // 20)
-        self.star_x = self.rng.integers(0, width, n)
-        self.star_y = self.rng.integers(0, max(1, int(height * 0.6)), n)
-        self.star_phase = self.rng.uniform(0, 6.283, n)
-        xs = np.arange(width, dtype=np.float32)
-        hill = 0.16 + 0.07 * np.sin(xs * 0.13 + 0.5) + 0.05 * np.sin(xs * 0.31 + 2.0) + 0.03 * np.sin(xs * 0.77)
-        self.hill_rows = np.clip(np.round(hill * height), 1, None).astype(int)
-        self.x = xs[None, :]
-        self.y = ((np.arange(height) + 0.5) / height).astype(np.float32)[:, None]
+        k = self.k
+        self.cw = CANE_WIDTH * k
+        self.n = max(1, width // (self.cw + 3 * k))
+        self.canes = []
+        for i in range(self.n):
+            sp = candy_cane(tuple(self.STRIPES[i % len(self.STRIPES)]))
+            self.canes.append([sp, sp.flipped()] if i % 2 == 0 else [sp.flipped(), sp])
+        self.spin = [0.0] * self.n
+        self.glint = [0.0] * self.n
+        self.snow = Snow(width, height, rng=self.rng, density=0.03, backdrop=True)
+
+    def reset(self) -> None:
+        super().reset()
+        self.spin = [0.0] * self.n
+        self.glint = [0.0] * self.n
 
     def render(self, t, dt):
         self.clock += dt
-        c = self.clock
-        f = self.blank()
-        f[:, :, 2] = 0.015 + 0.035 * self.y
-        glow = 0.15 + 0.3 * (0.5 + 0.5 * np.sin(c * 1.5 + self.star_phase))
-        f[self.star_y, self.star_x] = np.array([0.8, 0.85, 1.0], np.float32) * glow[:, None]
-        weights = (1.5, 1.2, 0.9)
-        for i in range(3):
-            centre = 0.38 + 0.09 * i + 0.09 * np.sin(self.x * (0.10 + 0.035 * i) + c * (0.30 + 0.11 * i) + i * 2.1)
-            width = 0.095 + 0.035 * np.sin(self.x * 0.06 - c * 0.17 + i)
-            prof = np.exp(-(((self.y - centre) / width) ** 2))
-            amp = (0.5 + 0.5 * np.sin(self.x * (0.20 + 0.05 * i) - c * (0.55 + 0.12 * i) + i * 1.7)) ** 2.5
-            rays = 0.65 + 0.35 * np.sin(self.x * (1.1 + 0.3 * i) + c * (0.9 + 0.2 * i) + i)
-            g = np.clip((self.y - 0.06) / 0.30, 0, 1)  # purple fringe at the top, green below
-            base = self.TEAL if i == 1 else self.GREEN
-            colour = self.PURPLE * (1 - g)[..., None] + base * g[..., None]
-            f += colour * (prof * (0.04 + 0.96 * amp) * rays * weights[i])[..., None]
-        rows = np.arange(self.h)[:, None]
-        top = self.h - self.hill_rows[None, :]
-        f[rows >= top] = self.HILL
-        f[rows == top] = self.HILL_EDGE
+        c, k, h, w = self.clock, self.k, self.h, self.w
+        f = self.snow.render(t, dt) * 0.6
+        rest = h - CANE_HEIGHT * k
+        for i in range(self.n):
+            x = int(round((i + 0.5) * w / self.n - self.cw / 2))
+            hop = max(0.0, np.sin(c * 4.0 - i * 0.7))  # a hopping wave along the row
+            y = rest - int(round(hop * min(rest, k)))
+            if self.spin[i] > 0:  # twirling: the hook flips round and round
+                self.spin[i] -= dt
+                face = int(self.spin[i] / 0.12) % 2
+            else:
+                face = 0
+                if self.rng.random() < 0.08 * dt:
+                    self.spin[i] = 0.96
+            self.canes[i][face].blit(f, x, y, k)
+            if self.glint[i] > 0:  # a flash of light on top of the hook
+                self.glint[i] -= dt
+                a = max(0.0, self.glint[i] / 0.25)
+                gx = x + (2 if face == 0 else self.cw // k - 3) * k
+                for yy in range(y, y + k):
+                    for xx in range(gx, gx + k):
+                        if 0 <= xx < w and 0 <= yy < h:
+                            f[yy, xx] = np.maximum(f[yy, xx], WHITE * a)
+            elif self.rng.random() < 0.3 * dt:
+                self.glint[i] = 0.25
+        return np.clip(f, 0, 1)
+
+
+class Pudding(_Scene):
+    """Christmas puddings on plates, set alight with brandy: blue flames with
+    golden tips that whoosh up, flicker and die down, then get lit again."""
+
+    name = "pudding"
+    label = "Flaming Christmas pudding"
+    BLUE = np.array([0.12, 0.25, 1.00], np.float32)
+    VIOLET = np.array([0.45, 0.25, 1.00], np.float32)
+    TIP = np.array([1.00, 0.60, 0.10], np.float32)
+    CYCLE = 7.0  # seconds from one lighting of the brandy to the next
+
+    def __init__(self, width, height, rng=None):
+        super().__init__(width, height, rng)
+        k = self.k
+        pw = PUDDING.width * k
+        self.n = max(1, min(3, width // (pw + 8 * k)))
+        self.xs = [int(round((i + 0.5) * width / self.n - pw / 2)) for i in range(self.n)]
+        self.y0 = height - PUDDING.height * k
+        self.offset = [i / self.n + self.rng.uniform(0, 0.15) for i in range(self.n)]
+        # the top of the pudding in each of its columns (the holly sprig doesn't count)
+        body = PUDDING.mask[1:-1]
+        self.surface = []
+        for c in range(PUDDING.width):
+            rows = np.nonzero(body[:, c])[0]
+            if len(rows):
+                self.surface.append((c, (int(rows[0]) + 1) * k))
+        self.phase = self.rng.uniform(0, 6.283, (self.n, PUDDING.width))
+        self.sparks = np.zeros((0, 5), np.float32)  # x, y, vx, vy, life
+        self.dark = np.zeros((height, width, 3), np.float32)
+        self.dark[:, :, 0] = 0.03
+        self.dark[:, :, 2] = 0.02
+
+    def reset(self) -> None:
+        super().reset()
+        self.sparks = np.zeros((0, 5), np.float32)
+
+    def _blaze(self, i):
+        """How fiercely pudding ``i`` is burning: a whoosh, then a slow fade."""
+        u = (self.clock / self.CYCLE + self.offset[i]) % 1.0
+        if u < 0.06:
+            return 1.4 * u / 0.06  # whoosh as the brandy catches
+        if u < 0.15:
+            return 1.4 - 0.4 * (u - 0.06) / 0.09
+        return 1.0 - 0.55 * (u - 0.15) / 0.85  # slowly burning off
+
+    def render(self, t, dt):
+        self.clock += dt
+        c, k, h, w = self.clock, self.k, self.h, self.w
+        f = self.dark.copy()
+        f[h - k :, :] = np.array([0.30, 0.02, 0.03], np.float32)  # red tablecloth
+        for i, x0 in enumerate(self.xs):
+            blaze = self._blaze(i)
+            # a warm glow on the tablecloth around the plate
+            for x in range(max(0, x0 - 3 * k), min(w, x0 + PUDDING.width * k + 3 * k)):
+                f[h - k :, x] += self.TIP * 0.08 * blaze
+            PUDDING.blit(f, x0, self.y0, k)
+            for col, top in self.surface:
+                ph = self.phase[i, col]
+                flick = 0.6 + 0.3 * np.sin(c * 9.0 + ph) + 0.2 * np.sin(c * 23.0 + 2 * ph)
+                flick += 0.1 * self.rng.standard_normal()
+                height_px = max(0.0, blaze * flick * 5.0 * k)
+                base = self.y0 + top  # flames lick the pudding's surface and rise above it
+                for y in range(base, min(h - k, base + 3 * k)):  # a blue film over the pudding itself
+                    lick = min(1.0, 0.8 * blaze * flick * (1 - (y - base) / (3.0 * k)))
+                    for xx in range(x0 + col * k, min(w, x0 + (col + 1) * k)):
+                        if xx >= 0:
+                            f[y, xx] = f[y, xx] * (1 - 0.6 * lick) + self.BLUE * lick
+                for y in range(base - 1, -1, -1):
+                    d = (base - y - 0.5) / max(height_px, 1e-3)
+                    if d >= 1.0:
+                        break
+                    a = (1.0 - d) ** 0.5
+                    colour = self.BLUE * (1 - d) + self.VIOLET * d if d < 0.7 else self.TIP
+                    for xx in range(x0 + col * k, min(w, x0 + (col + 1) * k)):
+                        if xx >= 0:
+                            f[y, xx] = np.maximum(f[y, xx], colour * a)
+            if blaze > 0.9 and self.rng.random() < 6 * dt:  # a spark flies up
+                s = np.array([[x0 + self.rng.uniform(2, PUDDING.width - 2) * k, self.y0 + k,
+                               self.rng.uniform(-2, 2) * k, -self.rng.uniform(5, 9) * k, 1.0]], np.float32)
+                self.sparks = np.vstack([self.sparks, s])
+            # the holly stays in front of the flames
+            PUDDING_HOLLY.blit(f, x0, self.y0, k)
+        if len(self.sparks):
+            self.sparks[:, 0] += self.sparks[:, 2] * dt
+            self.sparks[:, 1] += self.sparks[:, 3] * dt
+            self.sparks[:, 4] -= dt / 0.6
+            self.sparks = self.sparks[(self.sparks[:, 4] > 0) & (self.sparks[:, 1] > -1)]
+            for px, py, _, _, life in self.sparks:
+                ix, iy = int(px), int(py)
+                if 0 <= ix < w and 0 <= iy < h:
+                    f[iy, ix] = np.maximum(f[iy, ix], self.TIP * life)
         return np.clip(f, 0, 1)
 
 
@@ -987,5 +1077,5 @@ class TestPattern(Effect):
 
 
 EFFECTS = [
-    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, Rink, Greetings, Aurora, Chimney, Baubles, Snow, Scroller, Twinkle, Candy, Countdown, Rainbow, TestPattern,
+    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, Rink, Greetings, Pudding, Chimney, Baubles, Snow, Scroller, Twinkle, Candy, Countdown, Rainbow, TestPattern,
 ]

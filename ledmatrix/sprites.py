@@ -368,3 +368,51 @@ def bauble(colour, pattern="plain", accent=(0.95, 0.95, 0.95)) -> Sprite:
         "P": tuple(accent),
     }
     return Sprite(rows, pal)
+
+
+# A Christmas pudding on a plate: a dark fruity dome (currants in it), white
+# brandy butter melting down the top and a sprig of holly.  12 wide, 6 high.
+# The flames are drawn by the effect, not the sprite.
+PUDDING = Sprite([
+    ".....GRG....",
+    "...WWWWWW...",
+    "..WPWWWPWW..",
+    ".PPCPPPPCPP.",
+    "..PCPPPCPP..",
+    "IIIIIIIIIIII",
+], {
+    "P": (0.48, 0.20, 0.05),  # pudding brown: as bright as brown goes on LEDs
+    "C": (0.85, 0.05, 0.10),  # glacé cherries and currants peeping out
+    "I": (0.70, 0.78, 0.95),  # china plate
+})
+
+
+# A candy cane: the shaft on the left, the hook curling over to the right.  6 wide, 7 high.
+_CANE = [
+    ".####.",
+    "##..##",
+    "##..##",
+    "##....",
+    "##....",
+    "##....",
+    "##....",
+]
+
+
+def candy_cane(stripe=(1.00, 0.05, 0.05), white=(0.95, 0.95, 0.95)) -> Sprite:
+    """A striped candy cane, hook to the right.  Use .flipped() for a left hook."""
+    rows = []
+    for y, row in enumerate(_CANE):
+        rows.append("".join(
+            "." if ch == "." else ("S" if (x + y) // 2 % 2 == 0 else "W")
+            for x, ch in enumerate(row)
+        ))
+    return Sprite(rows, {"S": stripe, "W": white})
+
+CANE_HEIGHT = len(_CANE)
+CANE_WIDTH = len(_CANE[0])
+
+# Just the holly sprig off the top of the pudding, to draw again in front of the flames.
+PUDDING_HOLLY = Sprite([
+    ".....GRG....",
+])
