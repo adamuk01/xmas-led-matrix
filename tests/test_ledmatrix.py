@@ -455,6 +455,34 @@ class SceneTests(unittest.TestCase):
         for _ in range(int(30 * 16)):
             narrow.render(0.0, 1 / 30)
 
+    def test_naughty_or_nice_meter_verdicts(self):
+        from ledmatrix.effects import NaughtyNice
+        seen = set()
+        e = self.effect("meter")
+        for _ in range(30):
+            e._new_round()
+            seen.add(e.outcome)
+        self.assertEqual(seen, {"nice", "naughty", "error"})
+        for outcome, lo, hi in (("nice", 0.8, 1.0), ("naughty", 0.0, 0.2), ("error", 0.0, 0.05)):
+            e = NaughtyNice(64, 8, rng=np.random.default_rng(5), outcome=outcome)
+            self.assertEqual([n for n, _ in e.phases], ["scan", "meter", outcome])
+            last = None
+            while e.round_clock < sum(d for _, d in e.phases) - 0.05:
+                f = e.render(0.0, 1 / 30)
+                name, local, _ = _phase(e.round_clock, e.phases)
+                if name == "meter" and local > e.METER_T - 0.1:
+                    self.assertTrue(lo <= e.v <= hi, (outcome, e.v))
+                if name == outcome:
+                    last = f
+            self.assertGreater(float(last.max()), 0.5, outcome)
+            if outcome == "naughty":  # the coal has landed on the floor
+                self.assertEqual(int(round(e.coal_y)), 8 - e.coal.shape[0])
+        self.assertEqual(e.ERROR_MSG, "SYSTEM ERROR: TOO NAUGHTY")
+        narrow = NaughtyNice(16, 8, rng=np.random.default_rng(1), outcome="naughty")
+        self.assertIsNone(narrow.labels)
+        for _ in range(30 * 14):
+            narrow.render(0.0, 1 / 30)
+
     def test_elves_wrap_off_screen(self):
         e = self.effect("elves")
         self.assertGreaterEqual(e.period, e.w + e.elf_w)

@@ -105,3 +105,36 @@ def render_text(text: str, scale: int = 1, spacing: int = 1):
         bitmap = np.repeat(np.repeat(bitmap, scale, axis=0), scale, axis=1)
         owner_arr = np.repeat(owner_arr, scale)
     return bitmap, owner_arr
+
+
+# A very small 5-row font, just the letters the naughty-or-nice meter needs
+# for its dial labels.  Glyphs are rows of "X" (lit) and "." (dark).
+_MINI = {
+    "N": ["X..X", "XX.X", "X.XX", "X..X", "X..X"],
+    "A": [".X.", "X.X", "XXX", "X.X", "X.X"],
+    "U": ["X.X", "X.X", "X.X", "X.X", "XXX"],
+    "G": [".XX", "X..", "X.X", "X.X", ".XX"],
+    "H": ["X.X", "X.X", "XXX", "X.X", "X.X"],
+    "T": ["XXX", ".X.", ".X.", ".X.", ".X."],
+    "Y": ["X.X", "X.X", ".X.", ".X.", ".X."],
+    "I": ["XXX", ".X.", ".X.", ".X.", "XXX"],
+    "C": [".XX", "X..", "X..", "X..", ".XX"],
+    "E": ["XXX", "X..", "XX.", "X..", "XXX"],
+    " ": ["..", "..", "..", "..", ".."],
+}
+MINI_H = 5
+
+
+def render_mini(text: str, scale: int = 1) -> np.ndarray:
+    """Render *text* in the 5-row mini font: a boolean bitmap with no trailing spacing."""
+    cols = []
+    for i, ch in enumerate(text.upper()):
+        rows = _MINI[ch]
+        if i:
+            cols.append([False] * MINI_H)
+        for c in range(len(rows[0])):
+            cols.append([rows[r][c] == "X" for r in range(MINI_H)])
+    bitmap = np.array(cols, dtype=bool).T if cols else np.zeros((MINI_H, 0), bool)
+    if scale > 1:
+        bitmap = np.repeat(np.repeat(bitmap, scale, axis=0), scale, axis=1)
+    return bitmap
