@@ -1055,6 +1055,249 @@ class Baubles(_Scene):
         return np.clip(f, 0, 1)
 
 
+class Eyes(_Scene):
+    """A pair of big cartoon eyes, like the LED eyes on the back of a lorry:
+    one per panel, glancing about, blinking, winking, rolling, going
+    cross-eyed, getting sleepy, cross or startled, and following a snowflake
+    as it drifts down between them."""
+
+    name = "eyes"
+    label = "Googly lorry eyes"
+    SCLERA = np.array([0.80, 0.80, 0.74], np.float32)
+    LID = np.array([0.95, 0.95, 0.90], np.float32)
+    PUPIL = np.array([0.0, 0.0, 0.0], np.float32)
+    IRISES = [
+        np.array([0.10, 0.45, 1.00], np.float32),  # blue
+        np.array([0.05, 0.85, 0.20], np.float32),  # green
+        np.array([0.75, 0.30, 0.05], np.float32),  # brown
+    ]
+    SPEED = 16.0  # how quickly the pupils dart to where they're looking
+    LID_SPEED = 12.0
+
+    def __init__(self, width, height, rng=None):
+        super().__init__(width, height, rng)
+        self.ry = height / 2.0
+        self.rx = min(self.ry * 2.1, width / 4.0 - 1.0)
+        self.cy = (height - 1) / 2.0
+        self.cxs = [(width / 4.0) - 0.5, (3 * width / 4.0) - 0.5]
+        self.ir = self.ry * 0.78  # iris radius
+        self.yy, self.xx = np.mgrid[0:height, 0:width].astype(np.float32)
+        self.reset()
+
+    def reset(self) -> None:
+        super().reset()
+        self.iris = self.IRISES[int(self.rng.integers(len(self.IRISES)))]
+        # per eye: current and target gaze, openness, droop, frown and pupil size
+        self.state = [dict(gx=0.0, gy=0.0, open=1.0, droop=0.0, frown=0.0, pupil=1.0) for _ in self.cxs]
+        self.target = [dict(s) for s in self.state]
+        self.speed = self.SPEED
+        self.LID_SPEED = type(self).LID_SPEED
+        self.flake = None
+        self.script = self._idle()
+        self.wait = 0.0
+        self.next_blink = self.rng.uniform(1.5, 4.0)
+        self.blinking = 0.0
+
+    # --- the routines: generators that set targets and yield how long to hold them
+
+    def _set(self, eye=None, **kw):
+        for i in ((0, 1) if eye is None else (eye,)):
+            self.target[i].update(kw)
+
+    def _calm(self):
+        self._set(droop=0.0, frown=0.0, pupil=1.0, open=1.0)
+        self.speed = self.SPEED
+
+    def _idle(self):
+        yield 0.8
+
+    def _look_about(self):
+        for _ in range(int(self.rng.integers(2, 5))):
+            self._set(gx=float(self.rng.uniform(-1, 1)), gy=float(self.rng.uniform(-0.8, 0.8)))
+            yield float(self.rng.uniform(0.5, 1.4))
+
+    def _left_right(self):
+        side = float(self.rng.choice([-1.0, 1.0]))
+        for _ in range(2):
+            self._set(gx=side, gy=0.0)
+            yield 0.7
+            side = -side
+        self._set(gx=0.0)
+        yield 0.5
+
+    def _roll(self):
+        self.speed = 9.0
+        start = float(self.rng.uniform(0, 2 * np.pi))
+        steps = 24
+        for s in range(steps + 1):
+            a = start + 2 * np.pi * s / steps
+            self._set(gx=float(np.cos(a)), gy=float(np.sin(a)))
+            yield 1.4 / steps
+        self._set(gx=0.0, gy=-0.6, droop=0.3)  # "whatever"
+        yield 0.9
+        self._calm()
+        self._set(gy=0.0)
+        yield 0.3
+
+    def _cross_eyed(self):
+        self._set(0, gx=1.0, gy=0.2)
+        self._set(1, gx=-1.0, gy=0.2)
+        yield 1.3
+        self._set(gx=0.0, gy=0.0)
+        for _ in range(3):  # shake it off
+            self._set(gx=-0.5)
+            yield 0.1
+            self._set(gx=0.5)
+            yield 0.1
+        self._set(gx=0.0)
+        yield 0.5
+
+    def _wink(self):
+        eye = int(self.rng.integers(2))
+        self._set(gx=0.0, gy=0.0)
+        yield 0.3
+        self._set(eye, open=0.0)
+        self._set(1 - eye, droop=0.25)
+        yield 0.5
+        self._calm()
+        yield 0.6
+
+    def _sleepy(self):
+        self.speed = 4.0
+        self._set(gx=0.0, gy=0.3)
+        self.LID_SPEED, saved = 3.0, self.LID_SPEED
+        for droop in (0.4, 0.65, 0.85, 1.0):
+            self._set(droop=droop)
+            yield 0.9
+        yield 0.8
+        self.LID_SPEED = saved
+        self._calm()  # wakes with a start
+        self._set(pupil=0.45, gy=0.0)
+        yield 0.9
+        self._set(pupil=1.0)
+        for gx in (-1.0, 1.0, 0.0):  # did anyone see that?
+            self._set(gx=gx)
+            yield 0.5
+
+    def _cross(self):
+        self._set(gx=0.0, gy=0.0, frown=1.0, droop=0.15)
+        yield 0.4
+        self._set(pupil=0.75)
+        for gx in (-0.4, 0.4, 0.0):
+            self._set(gx=gx)
+            yield 0.45
+        self._calm()
+        yield 0.5
+
+    def _startled(self):
+        self._set(gx=float(self.rng.uniform(-0.3, 0.3)), gy=-0.2, pupil=0.4)
+        yield 1.1
+        self._set(pupil=1.0, gy=0.0)
+        yield 0.5
+
+    def _snowflake(self):
+        """A snowflake drifts down between the eyes and they follow it."""
+        self.speed = 10.0
+        mid = (self.cxs[0] + self.cxs[1]) / 2.0
+        self.flake = [mid + float(self.rng.uniform(-3, 3)), -1.0]
+        fall = 1.6 * self.ry  # pixels a second
+        while self.flake[1] < self.h - 1:
+            fx, fy = self.flake
+            for i, cx in enumerate(self.cxs):
+                dx, dy = (fx - cx) / self.rx, (fy - self.cy) / self.ry
+                n = max(1.0, float(np.hypot(dx, dy)))
+                self._set(i, gx=dx / n, gy=dy / n)
+            yield 1 / 30
+            self.flake[1] += fall / 30
+            self.flake[0] = mid + 2.5 * np.sin(self.flake[1] * 0.9)
+        yield 0.6
+        self.flake = None
+        self._set(gx=0.0, gy=0.0, pupil=0.6)  # where did it go?
+        yield 0.6
+        self._calm()
+        yield 0.4
+
+    ROUTINES = [
+        ("_look_about", 6), ("_left_right", 3), ("_roll", 2), ("_cross_eyed", 2), ("_wink", 2),
+        ("_sleepy", 1), ("_cross", 1), ("_startled", 1), ("_snowflake", 2),
+    ]
+
+    def _next_routine(self):
+        names = [n for n, _ in self.ROUTINES]
+        weights = np.array([w for _, w in self.ROUTINES], np.float64)
+        self._calm()
+        return getattr(self, str(self.rng.choice(names, p=weights / weights.sum())))()
+
+    # --- drawing
+
+    def _step(self, dt):
+        self.wait -= dt
+        while self.wait <= 0:
+            try:
+                self.wait += next(self.script)
+            except StopIteration:
+                self.script = self._next_routine()
+        # blink now and then, unless an eye is already being shut on purpose
+        self.next_blink -= dt
+        if self.next_blink <= 0:
+            self.blinking = 0.16
+            self.next_blink = self.rng.uniform(2.0, 5.0)
+        self.blinking = max(0.0, self.blinking - dt)
+        a = 1.0 - np.exp(-self.speed * dt)
+        al = 1.0 - np.exp(-self.LID_SPEED * dt)
+        for s, tg in zip(self.state, self.target):
+            for key in ("gx", "gy", "pupil"):
+                s[key] += (tg[key] - s[key]) * a
+            for key in ("droop", "frown"):
+                s[key] += (tg[key] - s[key]) * al
+            want_open = 0.0 if self.blinking > 0 else tg["open"]
+            s["open"] += (want_open - s["open"]) * (1.0 - np.exp(-30.0 * dt))
+
+    def _draw_eye(self, f, cx, side, s):
+        X, Y = self.xx, self.yy
+        rx, ry, cy, ir = self.rx, self.ry, self.cy, self.ir
+        e = np.hypot((X - cx) / rx, (Y - cy) / ry)
+        inside = np.clip((1.0 - e) * min(rx, ry) + 0.5, 0.0, 1.0)
+        # eyelids: the top one droops and, when cross, slopes down towards the nose
+        inner = np.clip((X - cx) / rx * side, -1.0, 1.0)
+        top = cy - ry * s["open"] + s["droop"] * ry * s["open"] * 1.6
+        top = top + s["frown"] * ry * 0.55 * (inner + 1.0)
+        bottom = cy + ry * s["open"]
+        lids = np.clip(Y - top + 0.5, 0.0, 1.0) * np.clip(bottom - Y + 0.5, 0.0, 1.0)
+        # iris and pupil, which can slide partly behind the edge of the eye
+        px = cx + s["gx"] * (rx - ir * 0.75)
+        py = cy + s["gy"] * (ry - ir * 0.55)
+        d = np.hypot(X - px, Y - py)
+        iris = np.clip(ir - d + 0.5, 0.0, 1.0)
+        pupil = np.clip(ir * 0.5 * s["pupil"] - d + 0.5, 0.0, 1.0)
+        glint = np.clip(1.25 - np.hypot(X - (px - ir * 0.4), Y - (py - ir * 0.4)), 0.0, 1.0)
+        col = self.SCLERA * (1 - iris[..., None]) + self.iris * iris[..., None]
+        col = col * (1 - pupil[..., None])
+        col = np.maximum(col, WHITE * glint[..., None] * iris[..., None])
+        eye = col * (inside * lids)[..., None]
+        # the edge of the lid, so a closed or droopy eye still shows a line
+        lowered = np.clip((top - (cy - ry)) * 1.5, 0.0, 1.0)
+        edge = np.clip(1.0 - np.abs(Y - top), 0.0, 1.0) * np.clip((1.0 - np.abs(X - cx) / rx) * rx, 0.0, 1.0)
+        edge = edge * lowered * (np.abs(X - cx) < rx * np.sqrt(np.clip(1 - ((top - cy) / ry) ** 2, 0.04, 1)))
+        eye = np.maximum(eye, self.LID * edge[..., None] * 0.8)
+        mask = np.abs(X - cx) <= rx + 1
+        f[mask] = np.maximum(f[mask], eye[mask])
+
+    def render(self, t, dt):
+        self.clock += dt
+        self._step(dt)
+        f = self.blank()
+        for i, cx in enumerate(self.cxs):
+            self._draw_eye(f, cx, 1.0 if i == 0 else -1.0, self.state[i])
+        if self.flake is not None:
+            fx, fy = int(round(self.flake[0])), int(round(self.flake[1]))
+            for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+                x, y = fx + dx, fy + dy
+                if 0 <= x < self.w and 0 <= y < self.h:
+                    f[y, x] = SNOW if (dx, dy) == (0, 0) else SNOW * 0.45
+        return np.clip(f, 0, 1)
+
+
 class TestPattern(Effect):
     """Corner markers plus a scanning pixel: use it to check orientation.
 
@@ -1077,5 +1320,5 @@ class TestPattern(Effect):
 
 
 EFFECTS = [
-    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, Rink, Greetings, Pudding, Chimney, Baubles, Snow, Scroller, Twinkle, Candy, Countdown, Rainbow, TestPattern,
+    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, Rink, Greetings, Pudding, Chimney, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, Countdown, Rainbow, TestPattern,
 ]
