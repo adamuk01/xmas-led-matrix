@@ -123,6 +123,8 @@ stop it calling WLED's JSON API.
 | `greetings` | Merry Christmas in 15 languages, one after another (edit the `GREETINGS` list in `effects.py`) |
 | `pudding` | three Christmas puddings with holly, set alight: blue brandy flames whoosh up, flicker with golden tips and slowly die down |
 | `chimney` | Santa's legs kick out of a chimney, puffing soot, while he calls "HELP!", "OH NO!" and "STUCK!" |
+| `stophere` | a flashing "SANTA, STOP HERE!" sign. The sleigh zooms straight past it, then reverses back with its reversing light blinking, overshoots, lobs a present out and floors it. IT WORKS! |
+| `chase` | Santa runs after Rudolph shouting COME BACK!, then Rudolph chases him back the other way, nose flashing red and blue like a police siren. HO HO NO! |
 | `baubles` | big baubles in every colour (plain, striped and spotted) bob and sway on a green fir background, glinting |
 | `snow` | snowfall over a dark blue sky |
 | `text` | scrolling message in red, green, gold and white (`--text "..."`) |
@@ -140,7 +142,7 @@ The default playlist cycles through all of these except `rainbow` and `test`, wi
 
 Pictures are drawn as text in `ledmatrix/sprites.py`: one string per row, a
 letter per colour and a full stop for "see-through". Santa, the sleigh, the
-reindeer, the elves, the snowmen, the snowflakes, the presents, the penguin, the skater, the chimney, the baubles, the pudding and the candy canes are all made this way, so changing them is just editing
+reindeer, the elves, the snowmen, the snowflakes, the presents, the penguin, the skater, the running Santa, the chimney, the baubles, the pudding and the candy canes are all made this way, so changing them is just editing
 the letters. For example, a little gift box:
 
 ```python

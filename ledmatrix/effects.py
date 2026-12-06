@@ -13,7 +13,7 @@ import numpy as np
 from .font import render_text
 from .sprites import (
     CANE_HEIGHT, CANE_WIDTH, CHIMNEY, FLAKES, PENGUIN_SLIDE, PRESENT_COLOURS, PRESENT_SHAPES, PUDDING,
-    PUDDING_HOLLY, REINDEER, SANTA, SANTA_LEGS, SLEIGH, bauble, candy_cane, elf, present, skater, snowman,
+    PUDDING_HOLLY, REINDEER, REINDEER_NOSE, SANTA, SANTA_LEGS, SANTA_RUN, SLEIGH, bauble, candy_cane, elf, present, skater, snowman,
 )
 
 RED = np.array([1.0, 0.08, 0.05], np.float32)
@@ -342,6 +342,103 @@ class _Scene(Effect):
         self.clock = 0.0
 
 
+def _fit_phrase(phrases, width, k):
+    """The first phrase whose text fits ``width`` columns at scale ``k``, or None."""
+    for ph in phrases:
+        bitmap, owner = render_text(ph, scale=k)
+        if bitmap.shape[1] - k <= width:  # the last column is letter spacing
+            return ph, bitmap, owner
+    return None
+
+
+def _draw_text(f, text, x, y, colour, shown=None):
+    """Draw a ``_fit_phrase`` result at (x, y), optionally only the first ``shown`` letters."""
+    if text is None:
+        return
+    _, bitmap, owner = text
+    h, w = f.shape[:2]
+    for c in range(bitmap.shape[1]):
+        xx = x + c
+        if not 0 <= xx < w or (shown is not None and owner[c] >= shown):
+            continue
+        rows = np.nonzero(bitmap[:, c])[0] + y
+        rows = rows[(rows >= 0) & (rows < h)]
+        f[rows, xx] = colour
+
+
+def _phase(clock, phases):
+    """Which of ``phases`` [(name, seconds), ...] we are in, looping: (name, seconds in, length)."""
+    local = clock % sum(d for _, d in phases)
+    for name, d in phases:
+        if local < d:
+            return name, local, d
+        local -= d
+    name, d = phases[-1]
+    return name, d, d
+
+
+def _team_width(k):
+    """Width of Santa's sleigh, the reins and two reindeer, as drawn by ``_draw_team``."""
+    return SLEIGH.width * k + 2 * k + 2 * REINDEER[0].width * k + k
+
+
+def _draw_team(f, x0, y0, k, clock):
+    """Santa's sleigh at (x0, y0) pulled by two galloping reindeer, all facing right."""
+    h, w = f.shape[:2]
+    deer_w = REINDEER[0].width * k
+    deer2_x = x0 + SLEIGH.width * k + 2 * k
+    deer1_x = deer2_x + deer_w + k
+    line_y = y0 + 3 * k
+    if 0 <= line_y < h:
+        for x in range(max(0, x0 + SLEIGH.width * k), min(w, deer1_x)):
+            f[line_y : line_y + k, x] = GOLD * 0.6
+    SLEIGH.blit(f, x0, y0, k)
+    gallop = int(clock * 6) % 2
+    REINDEER[gallop].blit(f, deer2_x, y0 + k, k)
+    REINDEER[1 - gallop].blit(f, deer1_x, y0 + k, k)
+
+
+def _night_sky(f, clock, star_x, star_y, star_phase):
+    h = f.shape[0]
+    f[:, :, 2] = 0.02 + 0.03 * np.linspace(0, 1, h, dtype=np.float32)[:, None]
+    twinkle = 0.2 + 0.4 * (0.5 + 0.5 * np.sin(clock * 2.0 + star_phase))
+    f[star_y, star_x] = np.maximum(f[star_y, star_x], np.array([0.8, 0.85, 1.0], np.float32) * twinkle[:, None])
+
+
+class _Particles:
+    """A handful of fading dots (glitter, snow spray): x, y, vx, vy, life, colour."""
+
+    def __init__(self):
+        self.p = np.zeros((0, 5), np.float32)
+        self.col = np.zeros((0, 3), np.float32)
+
+    def clear(self):
+        self.__init__()
+
+    def add(self, x, y, vx, vy, col):
+        x = np.atleast_1d(np.asarray(x, np.float32))
+        n = len(x)
+        new = np.zeros((n, 5), np.float32)
+        new[:, 0], new[:, 1], new[:, 2], new[:, 3], new[:, 4] = x, y, vx, vy, 1.0
+        self.p = np.vstack([self.p, new])
+        self.col = np.vstack([self.col, np.broadcast_to(np.asarray(col, np.float32), (n, 3))])
+
+    def step_and_draw(self, f, dt, fade=1.0, gravity=0.0):
+        if not len(self.p):
+            return
+        h, w = f.shape[:2]
+        self.p[:, 0] += self.p[:, 2] * dt
+        self.p[:, 1] += self.p[:, 3] * dt
+        self.p[:, 3] += gravity * dt
+        self.p[:, 4] -= dt / fade
+        keep = self.p[:, 4] > 0
+        self.p, self.col = self.p[keep], self.col[keep]
+        for (x, y, _, _, life), c in zip(self.p, self.col):
+            ix, iy = int(np.floor(x)), int(np.floor(y))
+            if 0 <= ix < w and 0 <= iy < h:
+                f[iy, ix] = np.maximum(f[iy, ix], c * life)
+
+
 class Sleigh(_Scene):
     name = "sleigh"
     label = "Santa's sleigh"
@@ -369,11 +466,7 @@ class Sleigh(_Scene):
         self.clock += dt
         k, h = self.k, self.h
         f = self.blank()
-        f[:, :, 2] = 0.02 + 0.03 * np.linspace(0, 1, h, dtype=np.float32)[:, None]
-        twinkle = 0.2 + 0.4 * (0.5 + 0.5 * np.sin(self.clock * 2.0 + self.star_phase))
-        f[self.star_y, self.star_x] = np.maximum(
-            f[self.star_y, self.star_x], np.array([0.8, 0.85, 1.0], np.float32) * twinkle[:, None]
-        )
+        _night_sky(f, self.clock, self.star_x, self.star_y, self.star_phase)
 
         x0 = int(round((self.clock * self.speed) % self.span - self.group_w))
         spare = max(0, h - SLEIGH.height * k)
@@ -395,16 +488,7 @@ class Sleigh(_Scene):
             if 0 <= ix < self.w and 0 <= iy < h:
                 f[iy, ix] = np.maximum(f[iy, ix], PALETTE[int(ci)] * life)
 
-        deer2_x = x0 + self.sleigh_w + self.gap
-        deer1_x = deer2_x + self.deer_w + k
-        line_y = y0 + 3 * k
-        for x in range(max(0, x0 + self.sleigh_w), min(self.w, deer1_x)):
-            if 0 <= line_y < h:
-                f[line_y : line_y + k, x] = GOLD * 0.6
-        SLEIGH.blit(f, x0, y0, k)
-        gallop = int(self.clock * 6) % 2
-        REINDEER[gallop].blit(f, deer2_x, y0 + k, k)
-        REINDEER[1 - gallop].blit(f, deer1_x, y0 + k, k)
+        _draw_team(f, x0, y0, k, self.clock)
         return np.clip(f, 0, 1)
 
 
@@ -993,6 +1077,209 @@ class Chimney(_Scene):
         return np.clip(f, 0, 1)
 
 
+class Chase(_Scene):
+    """Santa chases Rudolph across the display... then Rudolph chases him back,
+    nose flashing red and blue like a police siren."""
+
+    name = "chase"
+    label = "Santa chases Rudolph"
+    SIREN_BLUE = np.array([0.10, 0.30, 1.00], np.float32)
+
+    def __init__(self, width, height, rng=None, speed=24.0):
+        super().__init__(width, height, rng)
+        k = self.k
+        self.speed = speed * k
+        self.santa_w = SANTA_RUN[0].width * k
+        self.deer_w = REINDEER[0].width * k
+        self.group_w = self.santa_w + 10 * k + self.deer_w
+        run = (width + self.group_w + 4 * k) / self.speed
+        self.shout1 = _fit_phrase(["COME BACK!", "OI!", "!"], width, k)
+        self.shout2 = _fit_phrase(["HO HO NO!", "HELP!", "EEK!", "!"], width, k)
+        self.phases = [("chase", run), ("shout1", 2.6), ("flee", run), ("shout2", 2.6)]
+        self.snow = Snow(width, height, rng=self.rng, density=0.035, backdrop=True)
+        self.dust = _Particles()
+        self.run_right = [s for s in SANTA_RUN]
+        self.run_left = [s.flipped() for s in SANTA_RUN]
+        self.deer_left = [d.flipped() for d in REINDEER]
+
+    def reset(self) -> None:
+        super().reset()
+        self.dust.clear()
+
+    def _gap(self):
+        """Space between the two: Santa nearly catches up, then gets left behind."""
+        return int(round(self.k * (6 + 5 * np.sin(self.clock * 2.1))))
+
+    def _nose(self, f, x, y, colour):
+        h, w = f.shape[:2]
+        k = self.k
+        f[max(0, y) : max(0, y + k), max(0, x) : max(0, x + k)] = colour
+        for dx in (-k, k):  # a little glow either side
+            xs = slice(max(0, x + dx), max(0, min(w, x + dx + k)))
+            ys = slice(max(0, y), max(0, min(h, y + k)))
+            f[ys, xs] = np.maximum(f[ys, xs], colour * 0.35)
+
+    def render(self, t, dt):
+        self.clock += dt
+        k, h, w = self.k, self.h, self.w
+        f = self.snow.render(t, dt) * 0.55
+        name, local, length = _phase(self.clock, self.phases)
+        stride = int(self.clock * 8) % 2
+        santa_y = h - SANTA_RUN[0].height * k
+        deer_base = h - REINDEER[0].height * k
+        hop = k * (int(self.clock * 8) % 2)
+        gap = self._gap()
+        dist = local * self.speed
+
+        if name == "chase":  # Rudolph in front, Santa running after him, left to right
+            sx = int(round(dist - self.group_w))
+            dx = sx + self.santa_w + gap
+            deer = REINDEER[stride]
+            deer.blit(f, dx, deer_base - hop, k)
+            r, c = REINDEER_NOSE
+            glow = 0.75 + 0.25 * np.sin(self.clock * 9)
+            self._nose(f, dx + c * k, deer_base - hop + r * k, RED * glow)
+            self.run_right[stride].blit(f, sx, santa_y, k)
+            if self.rng.random() < 12 * dt:  # snow kicked up behind them
+                self.dust.add([sx, dx], h - k, -3.0 * k, -4.0 * k, SNOW * 0.6)
+        elif name == "flee":  # Rudolph chasing Santa back, right to left, siren blazing
+            sx = int(round(w + 4 * k - dist))
+            dx = sx + self.santa_w + gap
+            deer = self.deer_left[stride]
+            deer.blit(f, dx, deer_base - hop, k)
+            r, c = REINDEER_NOSE
+            siren = RED if int(self.clock * 7) % 2 else self.SIREN_BLUE
+            self._nose(f, dx + (REINDEER[0].width - 1 - c) * k, deer_base - hop + r * k, siren)
+            self.run_left[stride].blit(f, sx, santa_y, k)
+            if self.rng.random() < 12 * dt:
+                self.dust.add([sx + self.santa_w, dx + self.deer_w], h - k, 3.0 * k, -4.0 * k, SNOW * 0.6)
+        else:
+            text = self.shout1 if name == "shout1" else self.shout2
+            if text is not None:
+                ph, bitmap, _ = text
+                shown = int(local / 0.12) + 1
+                x = (w - bitmap.shape[1] + k) // 2
+                y = max(0, (h - bitmap.shape[0]) // 2)
+                colour = RED if name == "shout1" else GOLD
+                if not (local > length - 0.6 and int(local * 8) % 2 == 0):
+                    _draw_text(f, text, x, y, colour, shown)
+        self.dust.step_and_draw(f, dt, fade=0.5, gravity=10.0 * k)
+        return np.clip(f, 0, 1)
+
+
+class StopHere(_Scene):
+    """A "SANTA STOP HERE!" sign. The sleigh zooms straight past it, skids,
+    reverses back (reversing light blinking), lobs a present out and zooms off."""
+
+    name = "stophere"
+    label = "Santa, stop here!"
+    SIGN_RED = np.array([1.0, 0.10, 0.06], np.float32)
+    REVERSE = 1.8  # seconds to back up
+
+    def __init__(self, width, height, rng=None):
+        super().__init__(width, height, rng)
+        k = self.k
+        self.team_w = _team_width(k)
+        self.y0 = max(0, height - SLEIGH.height * k) // 2
+        self.santa = _fit_phrase(["SANTA", "STOP"], width, k)
+        self.sign = _fit_phrase(["STOP HERE!", "STOP!", "STOP"], width, k)
+        self.hey = _fit_phrase(["HEY!!", "OI!", "!"], width, k)
+        self.box = present("small", *PRESENT_COLOURS[0])
+        self.box_w = self.box.width * k
+        self.box_x = k
+        self.worked = _fit_phrase(["IT WORKS!", "YAY!", "!"], width - self.box_x - self.box_w - k, k)
+        self.zoom_t = (width + self.team_w) / (75.0 * k)
+        self.stop_x = (width - self.team_w) // 2
+        self.phases = [
+            ("santa", 1.0), ("sign", 2.4), ("zoom", self.zoom_t), ("hey", 1.3),
+            ("reverse", self.REVERSE), ("drop", 1.6), ("leave", 1.2), ("worked", 2.8),
+        ]
+        n = max(8, width * height // 25)
+        self.star_x = self.rng.integers(0, width, n)
+        self.star_y = self.rng.integers(0, height, n)
+        self.star_phase = self.rng.uniform(0, 6.283, n)
+        self.bits = _Particles()
+
+    def reset(self) -> None:
+        super().reset()
+        self.bits.clear()
+
+    def _sign(self, f, text, colour, flash=False):
+        if text is None:
+            return
+        ph, bitmap, _ = text
+        if flash and int(self.clock * 6) % 2 == 0:
+            return
+        x = (self.w - bitmap.shape[1] + self.k) // 2
+        y = max(0, (self.h - bitmap.shape[0]) // 2)
+        _draw_text(f, text, x, y, colour)
+
+    def _box_arc(self, u):
+        """Where the present is, ``u`` = 0 (leaving the sleigh) to 1 (landed)."""
+        k = self.k
+        sx, sy = self.stop_x + 5 * k, self.y0
+        ex, ey = self.box_x, self.h - self.box.height * k
+        x = sx + (ex - sx) * u
+        y = sy + (ey - sy) * u - 5 * k * np.sin(np.pi * u)
+        return int(round(x)), int(round(y))
+
+    def render(self, t, dt):
+        self.clock += dt
+        k, h, w = self.k, self.h, self.w
+        f = self.blank()
+        _night_sky(f, self.clock, self.star_x, self.star_y, self.star_phase)
+        name, local, length = _phase(self.clock, self.phases)
+        bob = int(round(min(1, h - SLEIGH.height * k - self.y0) * (0.5 + 0.5 * np.sin(self.clock * 4))))
+
+        if name == "santa":
+            self._sign(f, self.santa, WHITE)
+        elif name == "sign":
+            pulse = 0.65 + 0.35 * np.sin(self.clock * 7)
+            self._sign(f, self.sign, self.SIGN_RED * pulse)
+        elif name == "zoom":  # whoosh, straight past
+            self._sign(f, self.sign, self.SIGN_RED * 0.3)
+            x0 = int(round(local / length * (w + self.team_w))) - self.team_w
+            n = self.rng.poisson(60 * dt)
+            if n:
+                self.bits.add(x0 + self.rng.uniform(0, 3 * k, n), self.y0 + self.rng.uniform(2 * k, 6 * k, n),
+                              0.0, 0.0, PALETTE[self.rng.integers(0, len(PALETTE))])
+            _draw_team(f, x0, self.y0 + bob, k, self.clock * 2)
+        elif name == "hey":
+            self._sign(f, self.hey, self.SIGN_RED, flash=True)
+        elif name == "reverse":  # backs up into view, overshoots a touch, settles
+            u = local / length
+            c = 1.7
+            ease = 1 + (c + 1) * (u - 1) ** 3 + c * (u - 1) ** 2  # ease-out-back
+            start = w + k
+            x0 = int(round(start + (self.stop_x - start) * ease))
+            _draw_team(f, x0, self.y0, k, self.clock * 0.5)
+            if int(local * 4) % 2 == 0:  # reversing light on the back of the sleigh
+                f[self.y0 + 4 * k : self.y0 + 5 * k, max(0, x0 - k) : max(0, x0)] = WHITE
+            if u < 0.75 and self.rng.random() < 25 * dt:  # snow spraying off the runners
+                self.bits.add(x0 + self.rng.uniform(0, SLEIGH.width * k, 2), self.y0 + 6 * k,
+                              self.rng.uniform(-6 * k, 2 * k, 2), -4.0 * k, SNOW)
+        elif name in ("drop", "leave"):
+            if name == "drop":
+                x0 = self.stop_x
+                _draw_team(f, x0, self.y0 + bob, k, self.clock * 0.5)
+            else:
+                x0 = self.stop_x + int(round(0.5 * 90 * k * local ** 2))  # floor it
+                _draw_team(f, x0, self.y0 + bob, k, self.clock * 2)
+            u = min(1.0, local / 0.9) if name == "drop" else 1.0
+            bx, by = self._box_arc(u)
+            self.box.blit(f, bx, by, k)
+        else:  # "worked": the present is delivered
+            self.box.blit(f, self.box_x, h - self.box.height * k, k)
+            if self.worked is not None:
+                ph, bitmap, _ = self.worked
+                tx = self.box_x + self.box_w + k
+                ty = max(0, (h - bitmap.shape[0]) // 2)
+                shown = int(local / 0.1) + 1
+                _draw_text(f, self.worked, tx, ty, TEXT_COLOURS[int(self.clock * 3) % len(TEXT_COLOURS)], shown)
+        self.bits.step_and_draw(f, dt, fade=0.6, gravity=12.0 * k)
+        return np.clip(f, 0, 1)
+
+
 class Baubles(_Scene):
     """Big baubles of every colour bobbing and swaying on a green fir background."""
 
@@ -1320,5 +1607,5 @@ class TestPattern(Effect):
 
 
 EFFECTS = [
-    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, Rink, Greetings, Pudding, Chimney, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, Countdown, Rainbow, TestPattern,
+    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Countdown, Rainbow, TestPattern,
 ]

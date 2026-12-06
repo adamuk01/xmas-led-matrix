@@ -8,7 +8,7 @@ import unittest
 import numpy as np
 
 from ledmatrix.control import Controller
-from ledmatrix.effects import EFFECTS, countdown_text
+from ledmatrix.effects import EFFECTS, _phase, countdown_text
 from ledmatrix.font import _CHARS, _DATA, render_text
 from ledmatrix.layout import Layout
 from ledmatrix.outputs import DDPOutput
@@ -16,7 +16,8 @@ from ledmatrix.show import Show
 from ledmatrix.effects import GREETINGS
 from ledmatrix.font import _CHARS
 from ledmatrix.sprites import (
-    CANE_HEIGHT, CANE_WIDTH, CHIMNEY, COLOURS, FLAKES, PENGUIN_SLIDE, PRESENT_SHAPES, SANTA, SANTA_LEGS, Sprite, bauble, candy_cane,
+    CANE_HEIGHT, CANE_WIDTH, CHIMNEY, COLOURS, FLAKES, PENGUIN_SLIDE, PRESENT_SHAPES, REINDEER, REINDEER_NOSE, SANTA, SANTA_LEGS, SANTA_RUN, Sprite, bauble,
+    candy_cane,
     skater, snowman,
 )
 from ledmatrix.sim import FrameHub, SimServer
@@ -399,6 +400,60 @@ class SceneTests(unittest.TestCase):
             for row in legs.mask[:3]:  # each leg is at least two pixels wide
                 runs = np.diff(np.flatnonzero(np.diff(np.r_[0, row.astype(int), 0])))[::2]
                 self.assertTrue((runs >= 2).all(), runs)
+
+    def test_running_santa_sprites(self):
+        for frame in SANTA_RUN:
+            self.assertEqual((frame.height, frame.width), (8, 7))
+        r, c = REINDEER_NOSE
+        for deer in REINDEER:
+            self.assertTrue(deer.mask[r, c])
+            self.assertGreater(deer.rgb[r, c, 0], 0.9)  # the red nose
+
+    def _santa_x(self, frame):
+        hit = np.isclose(frame, np.array(COLOURS["S"], np.float32), atol=0.01).all(axis=2)
+        return np.nonzero(hit)[1].mean() if hit.any() else None
+
+    def test_chase_goes_there_and_back_with_a_siren(self):
+        e = self.effect("chase")
+        self.assertEqual(e.shout1[0], "COME BACK!")
+        names = [n for n, _ in e.phases]
+        xs = {"chase": [], "flee": []}
+        blue_nose = False
+        while e.clock < sum(d for _, d in e.phases) - 0.05:
+            f = e.render(0.0, 1 / 30)
+            name, local, _ = _phase(e.clock, e.phases)
+            x = self._santa_x(f)
+            if name in xs and x is not None:
+                xs[name].append(x)
+            if name == "flee":
+                blue_nose |= bool(np.isclose(f, e.SIREN_BLUE, atol=0.01).all(axis=2).any())
+        self.assertEqual(names, ["chase", "shout1", "flee", "shout2"])
+        self.assertGreater(xs["chase"][-1], xs["chase"][0])  # left to right
+        self.assertLess(xs["flee"][-1], xs["flee"][0])  # and back again
+        self.assertTrue(blue_nose)
+
+    def test_stop_here_reverses_and_delivers(self):
+        e = self.effect("stophere")
+        self.assertEqual(e.sign[0], "STOP HERE!")
+        self.assertEqual(e.worked[0], "IT WORKS!")
+        body = np.array(COLOURS["D"], np.float32)
+        xs = []
+        last = None
+        while e.clock < sum(d for _, d in e.phases) - 0.05:
+            f = e.render(0.0, 1 / 30)
+            name, _, _ = _phase(e.clock, e.phases)
+            hit = np.isclose(f, body, atol=0.01).all(axis=2)
+            if name == "reverse" and hit.any():
+                xs.append(np.nonzero(hit)[1].min())
+            if name == "worked":
+                last = f
+        self.assertLess(xs[-1], xs[0])  # backing up to the left
+        self.assertLessEqual(min(xs), xs[-1])  # overshoots, then settles
+        box = last[-e.box.height * e.k :, e.box_x : e.box_x + e.box_w]
+        self.assertGreater(float(box.max()), 0.5)  # the present is on the ground
+        narrow = self.effect("stophere", 16, 8)
+        for _ in range(int(30 * 16)):
+            narrow.render(0.0, 1 / 30)
 
     def test_elves_wrap_off_screen(self):
         e = self.effect("elves")
