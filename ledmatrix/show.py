@@ -28,6 +28,7 @@ DEFAULT_PLAYLIST = [
     ("snow", 8),
     ("candy", 12),
     ("eyes", 20),
+    ("meter", 16),
     ("countdown", 18),
 ]
 

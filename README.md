@@ -131,6 +131,7 @@ stop it calling WLED's JSON API.
 | `twinkle` | random fairy-light sparkles |
 | `candy` | a row of striped candy canes (red and white, every third peppermint green) hopping in a wave, glinting and now and then twirling round |
 | `eyes` | a pair of big googly eyes, like the LED eyes on the back of a lorry, one per panel: they glance about, blink, wink, roll, go cross-eyed, get sleepy, cross or startled, and follow a snowflake as it drifts down between them |
+| `meter` | a naughty-or-nice meter across both panels, red NAUGHTY at one end and green NICE at the other. It scans whoever walks past, the needle jitters and swings while it decides, creeps towards NICE, wobbles, then lands: NICE! with sparkles, NAUGHTY! with a lump of coal, or now and then SYSTEM ERROR: TOO NAUGHTY |
 | `countdown` | "N SLEEPS TO CHRISTMAS", worked out from today's date |
 | `rainbow` | colour test |
 | `test` | orientation test pattern |

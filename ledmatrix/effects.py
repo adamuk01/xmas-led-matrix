@@ -10,7 +10,7 @@ import datetime as _dt
 
 import numpy as np
 
-from .font import render_text
+from .font import render_mini, render_text
 from .sprites import (
     CANE_HEIGHT, CANE_WIDTH, CHIMNEY, FLAKES, PENGUIN_SLIDE, PRESENT_COLOURS, PRESENT_SHAPES, PUDDING,
     PUDDING_HOLLY, REINDEER, REINDEER_NOSE, SANTA, SANTA_LEGS, SANTA_RUN, SLEIGH, bauble, candy_cane, elf, present, skater, snowman,
@@ -1585,6 +1585,248 @@ class Eyes(_Scene):
         return np.clip(f, 0, 1)
 
 
+class NaughtyNice(_Scene):
+    """A naughty-or-nice meter: a big dial across the display, red NAUGHTY at
+    one end and green NICE at the other.  It scans whoever is walking past,
+    the needle jitters and swings about while it makes its mind up, creeps
+    towards NICE, wobbles, then lands on a verdict: NICE! with sparkles,
+    NAUGHTY! with a lump of coal, or now and then SYSTEM ERROR: TOO NAUGHTY."""
+
+    name = "meter"
+    label = "Naughty or nice meter"
+    OUTCOMES = ("nice", "naughty", "error")
+    WEIGHTS = (0.5, 0.35, 0.15)
+    NAUGHTY_RED = np.array([1.0, 0.06, 0.04], np.float32)
+    NICE_GREEN = np.array([0.08, 1.0, 0.15], np.float32)
+    AMBER = np.array([1.0, 0.55, 0.0], np.float32)
+    SCAN = np.array([0.3, 0.9, 1.0], np.float32)
+    COAL = np.array([0.22, 0.22, 0.25], np.float32)
+    COAL_GLINT = np.array([0.55, 0.55, 0.62], np.float32)
+    METER_T = 7.2
+    ERROR_MSG = "SYSTEM ERROR: TOO NAUGHTY"
+    ERROR_SPEED = 42.0  # columns per second, at scale 1
+    _COAL = [".XXXX.", "XXXXXX", "XXXXXX", "XXXXXX", ".XXXX."]
+
+    def __init__(self, width, height, rng=None, outcome=None):
+        super().__init__(width, height, rng)
+        k = self.k
+        self.outcome_override = outcome
+        self.y0 = max(0, height - 8 * k) // 2
+        self.margin = 2 * k
+        self.labels = None
+        naughty, nice = render_mini("NAUGHTY", k), render_mini("NICE", k)
+        if naughty.shape[1] + nice.shape[1] + 2 * k <= width:
+            self.labels = (naughty, nice)
+        self.scan_text = _fit_phrase(["SCANNING", "SCAN", "?"], width, k)
+        self.nice_text = _fit_phrase(["NICE!", "NICE", "OK!"], width, k)
+        coal = np.array([[c == "X" for c in row] for row in self._COAL], bool)
+        self.coal = np.repeat(np.repeat(coal, k, 0), k, 1)
+        self.coal_w = self.coal.shape[1]
+        self.naughty_text = _fit_phrase(["NAUGHTY!", "NAUGHTY", "BAD!", "!"], width - self.coal_w - 2 * k, k)
+        self.error_flash = _fit_phrase(["ERROR!", "ERROR", "ERR", "!"], width, k)
+        self.error_msg = render_text(self.ERROR_MSG, scale=k)[0]
+        x = np.arange(width, dtype=np.float32)
+        u = np.clip((x - self.margin) / max(1, width - 1 - 2 * self.margin), 0, 1)
+        self.band_col = np.where(
+            (u < 0.5)[:, None],
+            self.NAUGHTY_RED + (self.AMBER - self.NAUGHTY_RED) * (u / 0.5)[:, None],
+            self.AMBER + (self.NICE_GREEN - self.AMBER) * ((u - 0.5) / 0.5)[:, None],
+        ).astype(np.float32)
+        self.sparkles = _Particles()
+        self._new_round()
+
+    def reset(self) -> None:
+        super().reset()
+        self._new_round()
+
+    # -- one round: scan, meter, verdict -----------------------------------------
+
+    def _new_round(self):
+        self.round_clock = 0.0
+        if self.outcome_override:
+            self.outcome = self.outcome_override
+        else:
+            self.outcome = self.OUTCOMES[self.rng.choice(len(self.OUTCOMES), p=self.WEIGHTS)]
+        n = 10
+        self.wander_v = self.rng.uniform(0.12, 0.88, n)
+        self.wander_t = 1.1 + np.cumsum(self.rng.uniform(0.25, 0.55, n))
+        self.v, self.vel = 0.0, 0.0
+        self.sparkles.clear()
+        self.coal_y, self.coal_vy, self.coal_bounces = -float(self.coal.shape[0]), 0.0, 0
+        if self.outcome == "nice":
+            verdict = 3.2
+        elif self.outcome == "naughty":
+            verdict = 3.6
+        else:
+            verdict = 1.4 + (self.w + self.error_msg.shape[1]) / (self.ERROR_SPEED * self.k)
+        self.phases = [("scan", 1.8), ("meter", self.METER_T), (self.outcome, verdict)]
+
+    def _target(self, local):
+        """Where the needle is being pulled to, and how hard, ``local`` seconds into the meter."""
+        if local < 0.6:  # power-on self test: full sweep...
+            return 1.0, 90.0
+        if local < 1.1:  # ...and back to the middle
+            return 0.5, 90.0
+        if local < 4.0:  # making its mind up
+            i = int(np.searchsorted(self.wander_t, local))
+            return float(self.wander_v[min(i, len(self.wander_v) - 1)]), 120.0
+        if local < 5.6:  # creeping towards NICE...
+            u = (local - 4.0) / 1.6
+            return 0.5 + 0.33 * u + 0.03 * np.sin(local * 9), 60.0
+        if local < 6.0:  # ...hesitating...
+            return 0.84 + 0.04 * np.sin(local * 23), 80.0
+        return {"nice": (0.94, 70.0), "naughty": (0.05, 260.0), "error": (-0.4, 300.0)}[self.outcome]
+
+    def _step_needle(self, local, dt):
+        target, stiff = self._target(local)
+        jitter = 4.0 if local < 1.1 else 9.0
+        if local >= 6.0 and self.outcome == "error":
+            jitter = 40.0
+        n = max(1, int(np.ceil(dt * 240)))
+        h = dt / n
+        damp = 2.0 * np.sqrt(stiff) * 0.35  # under-damped: it overshoots and wobbles
+        for _ in range(n):
+            acc = stiff * (target - self.v) - damp * self.vel + self.rng.normal() * jitter
+            self.vel += acc * h
+            self.v += self.vel * h
+            if self.v < 0.0:  # end stops
+                self.v, self.vel = 0.0, -self.vel * 0.45
+            elif self.v > 1.0:
+                self.v, self.vel = 1.0, -self.vel * 0.45
+
+    def _needle_x(self, v):
+        return self.margin + v * (self.w - 1 - 2 * self.margin)
+
+    def _draw_meter(self, f, local, flash_red=False):
+        k, y0 = self.k, self.y0
+        v = self.v
+        nx = self._needle_x(v)
+        xs = np.arange(self.w, dtype=np.float32)
+        glow = np.exp(-(((xs - nx) / (3.0 * k)) ** 2))[:, None]
+        band = self.band_col * (0.22 + 0.78 * glow)
+        if flash_red and int(self.round_clock * 8) % 2 == 0:
+            band = np.broadcast_to(self.NAUGHTY_RED, band.shape)
+        f[y0 + 6 * k : y0 + 8 * k, :] = band[None, :, :]
+        for i in range(9):  # tick marks
+            tx = int(round(self._needle_x(i / 8)))
+            f[y0 + 5 * k : y0 + 6 * k, tx : tx + k] = WHITE * (0.35 if i % 4 else 0.6)
+        if self.labels is not None:
+            settled = local > 6.6
+            blink = settled and int(self.round_clock * 6) % 2 == 0
+            naughty, nice = self.labels
+            lit_n = 0.3 + 0.7 * (1 - v)
+            lit_g = 0.3 + 0.7 * v
+            if settled and self.outcome in ("naughty", "error"):
+                lit_n = 1.0 if blink else 0.25
+            if settled and self.outcome == "nice":
+                lit_g = 1.0 if blink else 0.25
+            rows = slice(y0, y0 + naughty.shape[0])
+            f[rows, : naughty.shape[1]][naughty] = self.NAUGHTY_RED * lit_n
+            f[rows, self.w - nice.shape[1] :][nice] = self.NICE_GREEN * lit_g
+        # the needle: pivots somewhere below the display, so it leans as it swings
+        lean = (v - 0.5) * 3.0 * k
+        for r in range(8 * k):
+            x = nx + lean * (8 * k - 1 - r) / (8 * k - 1) - (k - 1) / 2
+            x0 = int(np.floor(x))
+            fr = x - x0
+            y = y0 + r
+            # k pixels wide, anti-aliased across the two edge columns
+            cols = [(x0 + j, 1.0) for j in range(1, k)] + [(x0, 1 - fr), (x0 + k, fr)]
+            for xx, a in cols:
+                if 0 <= xx < self.w:
+                    f[y, xx] = np.maximum(f[y, xx], WHITE * a)
+
+    def _centre(self, f, text, colour, dy=0):
+        if text is None:
+            return
+        bitmap = text[1]
+        x = (self.w - bitmap.shape[1] + self.k) // 2
+        y = max(0, (self.h - bitmap.shape[0]) // 2) + dy
+        _draw_text(f, text, x, y, colour)
+
+    def render(self, t, dt):
+        self.clock += dt
+        self.round_clock += dt
+        if self.round_clock >= sum(d for _, d in self.phases):
+            self._new_round()
+        k, h, w = self.k, self.h, self.w
+        f = self.blank()
+        name, local, length = _phase(self.round_clock, self.phases)
+
+        if name == "scan":  # a scanner beam sweeps back and forth over the word
+            if self.scan_text is not None:
+                self._centre(f, self.scan_text, self.SCAN * 0.45)
+            bx = (0.5 - 0.5 * np.cos(local / length * 2 * np.pi * 2)) * (w - 1)
+            xs = np.arange(w, dtype=np.float32)
+            beam = np.exp(-(((xs - bx) / (1.5 * k)) ** 2))[None, :, None]
+            lit = f.max(axis=2, keepdims=True) > 0
+            f = np.where(lit, f + beam * 0.8, f + self.SCAN * beam * 0.25)
+        elif name == "meter":
+            self._step_needle(local, dt)
+            self._draw_meter(f, local, flash_red=self.outcome == "error" and local > 6.0)
+        elif name == "nice":
+            if self.rng.random() < 18 * dt:  # bursts of glitter
+                n = 6
+                x = self.rng.uniform(0, w)
+                y = self.rng.uniform(0, h)
+                ang = self.rng.uniform(0, 2 * np.pi, n)
+                self.sparkles.add(np.full(n, x), np.full(n, y), np.cos(ang) * 10 * k, np.sin(ang) * 6 * k,
+                                  PALETTE[self.rng.integers(0, len(PALETTE))])
+            self.sparkles.step_and_draw(f, dt, fade=0.7)
+            pulse = 0.75 + 0.25 * np.sin(self.clock * 10)
+            shimmer = self.NICE_GREEN * pulse + WHITE * (0.25 if int(self.clock * 5) % 2 else 0.0)
+            self._centre(f, self.nice_text, np.clip(shimmer, 0, 1))
+        elif name == "naughty":
+            f[:, :, 0] = 0.05 + 0.03 * np.sin(self.clock * 6)  # a sulky red glow
+            if self.naughty_text is not None:
+                bitmap = self.naughty_text[1]
+                _draw_text(f, self.naughty_text, k, max(0, (h - bitmap.shape[0]) // 2), self.NAUGHTY_RED)
+                cx = k + bitmap.shape[1]
+            else:
+                cx = (w - self.coal_w) // 2
+            cx = min(cx, w - self.coal_w)
+            floor = h - self.coal.shape[0]
+            if local > 0.5:  # the coal drops in and bounces
+                self.coal_vy += 60.0 * k * dt
+                self.coal_y += self.coal_vy * dt
+                if self.coal_y >= floor:
+                    self.coal_y = floor
+                    if self.coal_bounces < 2 and self.coal_vy > 8 * k:
+                        self.sparkles.add(cx + self.rng.uniform(0, self.coal_w, 5), floor + self.coal.shape[0] - 1,
+                                          self.rng.uniform(-8, 8, 5) * k, -self.rng.uniform(4, 10, 5) * k,
+                                          np.array([1.0, 0.35, 0.05], np.float32))
+                        self.coal_bounces += 1
+                    self.coal_vy = -self.coal_vy * 0.35
+            cy = int(round(self.coal_y))
+            for r in range(self.coal.shape[0]):
+                y = cy + r
+                if 0 <= y < h:
+                    row = self.coal[r]
+                    f[y, cx : cx + self.coal_w][row] = self.COAL
+            glint = cy + k
+            if 0 <= glint < h and int(self.clock * 3) % 3 == 0:
+                f[glint, cx + k : cx + 2 * k] = self.COAL_GLINT
+            self.sparkles.step_and_draw(f, dt, fade=0.5, gravity=30.0 * k)
+        else:  # "error": the dial gave up
+            flash = int(self.clock * 8) % 2 == 0
+            if local < 1.4:
+                if flash:
+                    f[:] = self.NAUGHTY_RED * 0.25
+                self._centre(f, self.error_flash, WHITE if flash else self.NAUGHTY_RED)
+            else:
+                f[:, :, 0] = 0.12 if int(self.clock * 3) % 2 == 0 else 0.04  # alarm beacon
+                bitmap = self.error_msg
+                x = w - int((local - 1.4) * self.ERROR_SPEED * k)
+                y = max(0, (h - bitmap.shape[0]) // 2)
+                colour = WHITE if int(self.clock * 6) % 2 else GOLD
+                cols = np.arange(bitmap.shape[1]) + x
+                ok = (cols >= 0) & (cols < w)
+                for c in np.nonzero(ok)[0]:
+                    rows = np.nonzero(bitmap[:, c])[0] + y
+                    f[rows[rows < h], cols[c]] = colour
+        return np.clip(f, 0, 1).astype(np.float32)
+
+
 class TestPattern(Effect):
     """Corner markers plus a scanning pixel: use it to check orientation.
 
@@ -1607,5 +1849,5 @@ class TestPattern(Effect):
 
 
 EFFECTS = [
-    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, Countdown, Rainbow, TestPattern,
+    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, NaughtyNice, Countdown, Rainbow, TestPattern,
 ]
