@@ -416,3 +416,33 @@ CANE_WIDTH = len(_CANE[0])
 PUDDING_HOLLY = Sprite([
     ".....GRG....",
 ])
+
+
+# Santa running to the right, two frames: bobble flying out behind his hat,
+# arms pumping, legs mid-stride then together.  7 wide, 8 high.
+# Use .flipped() for running left.
+SANTA_RUN = [
+    Sprite([
+        "W.RRR..",
+        ".RRRRR.",
+        "..WSSS.",
+        "..WWWW.",
+        ".RRRRRS",
+        "SRBYBR.",
+        ".RR.RR.",
+        "KK...KK",
+    ]),
+    Sprite([
+        "..RRR..",
+        "WRRRRR.",
+        "..WSSS.",
+        "..WWWW.",
+        "SRRRRR.",
+        ".RBYBRS",
+        "..RRR..",
+        "..KKK..",
+    ]),
+]
+
+# Where Rudolph's nose is on a REINDEER sprite facing right: (row, column).
+REINDEER_NOSE = (2, 7)
