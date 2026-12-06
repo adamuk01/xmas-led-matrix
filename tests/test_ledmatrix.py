@@ -322,6 +322,26 @@ class SceneTests(unittest.TestCase):
         self.assertLess(min(blaze), 0.6)  # and it dies down before the next lighting
         self.assertTrue(bool((f[-1].max(axis=1) > 0.2).any()))  # plates on the bottom row
 
+    def test_eyes_look_around_and_blink(self):
+        e = self.effect("eyes")
+        self.assertEqual(len(e.cxs), 2)  # one eye per panel
+        self.assertLess(e.cxs[0], 32)
+        self.assertGreater(e.cxs[1], 32)
+        lit, gazes = [], set()
+        for _ in range(30 * 30):
+            f = e.render(0.0, 1 / 30)
+            lit.append(int((f.max(axis=2) > 0.3).sum()))
+            gazes.add(round(e.state[0]["gx"], 1))
+        self.assertGreater(max(lit), 150)  # two big open eyes
+        self.assertLess(min(lit), max(lit) / 2)  # and they blink
+        self.assertLess(min(gazes), -0.5)  # looking left
+        self.assertGreater(max(gazes), 0.5)  # and right
+        for name, _ in e.ROUTINES:  # every routine runs to the end
+            e.reset()
+            e.script = getattr(e, name)()
+            for _ in range(30 * 8):
+                e.render(0.0, 1 / 30)
+
     def test_candy_canes_are_striped_hooks(self):
         cane = candy_cane()
         self.assertEqual((cane.height, cane.width), (CANE_HEIGHT, CANE_WIDTH))
