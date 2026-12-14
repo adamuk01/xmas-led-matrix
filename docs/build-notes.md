@@ -68,6 +68,37 @@ the panels get their power from the blocks. Keeping the red wire disconnected
 also matters if you later add a second supply, because joining the + sides of
 two supplies is harmful.
 
+## Scaling up: four panels on one 5 V 60 A supply (64 x 16)
+
+Two more panels stacked under the first two make a 64 x 16 display of 1024 LEDs.
+This layout is **planned and has not been tested on the hardware yet**.
+
+![Wiring: one 5 V 60 A supply, four panels and the controller](images/wiring-4-panels.png)
+
+* **Supply:** a 5 V 60 A 300 W unit (A-300AB-5 type) with three V+ and three COM
+  terminals. They are one rail joined inside the unit, so they are not separate
+  outputs, but spreading the wiring across them keeps each terminal and wire
+  lightly loaded. Pair 1 feeds the controller (2 A fuse). Pairs 2 and 3 each feed
+  a pair of WAGO blocks (+5 V and 0 V) that power two panels, each through its
+  own 5 A fuse. Use each V+ with its matching COM.
+* **Data:** GPIO16 drives panel 1, which chains to panel 2. GPIO2 drives panel 3,
+  which chains to panel 4. Each output carries 512 LEDs, which gives about twice
+  the frame rate of one 1024-LED chain (a single chain is limited to about 30 fps
+  by the WS2812B timing). Set up both outputs in WLED, 512 LEDs each.
+* **Run it with:** `--width 64 --height 16 --panel-height 8 --physical --start br`,
+  then check the orientation with `--effect test` as in the section below.
+  Scenes scale by height / 8, so sprites may need redrawing for 16 rows.
+* **Current:** keep WLED's maximum current at about **12000 mA** for four panels.
+  The supply could deliver far more, but the thin tracks on the panels cannot.
+  Keep the 5 A fuses.
+* **Before connecting panels:** wire the mains side properly (earth to the case
+  earth screw, a 3 A or 5 A fuse in the plug, mains terminals covered), then
+  switch on with nothing connected and adjust the trimmer until the output
+  reads 5.0 to 5.1 V.
+* **One supply:** with a single supply the ground is shared anyway, but keep the
+  red wire of each data lead disconnected, because the controller's V terminal is
+  only a thin pass-through.
+
 ## Mounting
 
 This is how it was laid out. Adjust it to what you actually build.
