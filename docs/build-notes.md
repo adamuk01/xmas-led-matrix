@@ -68,10 +68,11 @@ the panels get their power from the blocks. Keeping the red wire disconnected
 also matters if you later add a second supply, because joining the + sides of
 two supplies is harmful.
 
-## Scaling up: four panels on one 5 V 60 A supply (64 x 16)
+## Phase 2: four panels on one 5 V 60 A supply (64 x 16)
 
-Two more panels stacked under the first two make a 64 x 16 display of 1024 LEDs.
-This layout is **planned and has not been tested on the hardware yet**.
+The build above is phase 1: two panels, one 5 V 10 A supply. Phase 2 stacks two
+more panels under the first two to make a 64 x 16 display of 1024 LEDs. This
+layout is **planned and has not been tested on the hardware yet**.
 
 ![Wiring: one 5 V 60 A supply, four panels and the controller](images/wiring-4-panels.png)
 
