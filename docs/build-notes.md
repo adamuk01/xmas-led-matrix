@@ -93,7 +93,7 @@ layout is **planned and has not been tested on the hardware yet**.
   The supply could deliver far more, but the thin tracks on the panels cannot.
   Keep the 5 A fuses.
 * **Before connecting panels:** wire the mains side properly (earth to the case
-  earth screw, a 3 A or 5 A fuse in the plug, mains terminals covered), then
+  earth screw, a 5 A fuse in the plug, since the supply is rated 3.8 A input and a 3 A fuse is too small, mains terminals covered), then
   switch on with nothing connected and adjust the trimmer until the output
   reads 5.0 to 5.1 V.
 * **One supply:** with a single supply the ground is shared anyway, but keep the

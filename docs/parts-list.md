@@ -11,7 +11,7 @@ the same thing.
 | 2 | Xnbada flexible WS2812B LED matrix panel, 8 x 32 (256 LEDs each) | AliExpress | item 1005007218748810 | 5 V. Each panel is 32 cm wide and about 8 cm tall (10 mm pixel pitch), so two side by side make a 64 x 8 display of 512 LEDs. The panels are chained data-out to data-in. |
 | 1 | GLEDOPTO ESP32 WLED controller, mic + UART version | AliExpress | item 1005009233978202 | Takes 5 to 24 V in, push-in terminals (no screwdriver needed), runs WLED. The LED data output used here is **GPIO16** (the G / D / V terminals). GPIO2 is a second output and is left unused. |
 | 1 | 5 V 10 A plug-in power supply, UK plug | eBay | item 377624684810 | Listing says it is certified; check the markings on the unit itself. The DC lead is cut off and wired into the connectors below. |
-| 1 | **Phase 2:** LED switching power supply A-300AB-5, 5 V 60 A 300 W (for the 4-panel version) | eBay UK | item 366752602901 | Listed as new (other), from a private seller, no returns. The listing does not state the input voltage or terminal count, so read the label on the unit: if it has a 115 V / 230 V switch, set it to 230 V before powering on. Mains wiring and an earthed case are needed; see build-notes.md. |
+| 1 | **Phase 2:** LED switching power supply A-300AB-5, 5 V 60 A 300 W (for the 4-panel version) | eBay UK | item 366752602901 | Listed as new (other), from a private seller, no returns. The unit's label gives the input as 200 to 240 V AC at 3.8 A (no voltage switch) and the output as 5 V 60 A. The listing does not state the terminal count, so check the markings on the unit. Mains wiring and an earthed case are needed; see build-notes.md. |
 
 ## Power distribution
 
