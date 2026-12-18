@@ -159,7 +159,7 @@ stop it calling WLED's JSON API.
 
 | name | what it does |
 |---|---|
-| `tree` | pixel Christmas trees (a row of four on 64x8) with twinkling baubles, pulsing stars and falling snow |
+| `tree` | fir trees that get their lights one by one, bottom to top, then the star comes on with a burst, everything flashes, goes dark and starts again |
 | `sleigh` | Santa's sleigh and two reindeer (red nose included) fly across a starry sky, leaving glitter behind |
 | `santa` | Santa waves and "says" HO HO HO, typed out letter by letter |
 | `elves` | five elves in green, red and blue march along and hop to the beat |
@@ -180,6 +180,9 @@ stop it calling WLED's JSON API.
 | `candy` | a row of striped candy canes (red and white, every third peppermint green) hopping in a wave, glinting and now and then twirling round |
 | `snowball` | a snowball rolls down a hill, growing as it picks up snow, and flattens little fir trees on the way (works on 8 rows, best on 16) |
 | `spintree` | small 3D fir trees turning on the spot with a spiral of chasing coloured lights and a twinkling star |
+| `star3d` | solid 3D stars (gold and silver) turning on the spot, lit from one side so they flash as they catch the light |
+| `village` | a snowy village at night: lit windows, smoking chimneys, fairy lights on some roofs, a moon, and Santa's sleigh crossing every so often |
+| `fireplace` | a flickering fire with a mantelpiece of swaying stockings, a lit tree on one side and a snowy window on the other (drawn for 16 rows) |
 | `eyes` | a pair of big googly eyes, like the LED eyes on the back of a lorry, one per panel: they glance about, blink, wink, roll, go cross-eyed, get sleepy, cross or startled, and follow a snowflake as it drifts down between them |
 | `meter` | a naughty-or-nice meter across both panels, red NAUGHTY at one end and green NICE at the other. It scans whoever walks past, the needle jitters and swings while it decides, creeps towards NICE, wobbles, then lands: NICE! with sparkles, NAUGHTY! with a lump of coal, or now and then SYSTEM ERROR: TOO NAUGHTY |
 | `countdown` | "N SLEEPS TO CHRISTMAS", worked out from today's date |

@@ -137,44 +137,113 @@ class Twinkle(Effect):
 
 
 class Tree(Effect):
+    """Fir trees that get their lights one by one, bottom to top; then the star
+    comes on with a burst, the whole lot flashes, goes dark, and starts again."""
+
     name = "tree"
     label = "Christmas tree"
+    BUILD, HOLD, FLASH, DARK = 7.0, 2.2, 3.0, 0.8
+    LIGHTS = np.array([(1.0, 0.08, 0.08), (1.0, 0.75, 0.1), (0.2, 0.5, 1.0), (0.1, 1.0, 0.3), (1.0, 0.3, 0.8), (1.0, 0.55, 0.0)], np.float32)
 
     def __init__(self, width, height, rng=None):
         super().__init__(width, height, rng)
         w, h = width, height
         xs = np.arange(w)
-        # A wide, short display gets a row of trees; a tall one gets a single big tree.
-        n_trees = max(1, w // (2 * h))
+        n_trees = max(1, int(round(w / (1.45 * h))))
         centres = [(i + 0.5) * w / n_trees - 0.5 for i in range(n_trees)]
         self.green = np.zeros((h, w), bool)
         self.trunk = np.zeros((h, w), bool)
-        self.star = np.zeros((h, w), bool)
-        for cx in centres:
-            for y in range(1, max(2, h - 2)):
-                self.green[y] |= np.abs(xs - cx) <= 0.5 + y * 0.5
-            self.trunk[h - 2 :] |= np.abs(xs - cx) <= 0.5
-            self.star[0] |= np.abs(xs - cx) <= 0.5
-        gy, gx = np.nonzero(self.green)
-        k = min(len(gy), max(6, int(len(gy) * 0.1)))
-        pick = self.rng.choice(len(gy), size=k, replace=False)
-        self.bauble_pos = list(zip(gy[pick], gx[pick]))
-        self.bauble_col = PALETTE[self.rng.integers(0, len(PALETTE), k)]
-        self.bauble_speed = self.rng.uniform(1.5, 4.0, k)
-        self.bauble_phase = self.rng.uniform(0, 6.283, k)
+        self.stars = []
+        self.lights = []  # per tree: list of (y, x, colour index)
+        spread = 0.40 * 16.0 / max(h, 1) * h / 16.0  # keeps the tiers about the same shape at any height
+        for ti, cx in enumerate(centres):
+            top = 2 if h >= 12 else 1
+            rows = max(2, h - 2 - top)
+            for y in range(top, h - 2):
+                u = y - top
+                half = 0.5 + (0.36 * 16.0 / h * 0 + 0.40) * u * (h / 16.0 if h < 16 else 1.0) + 0.8 * ((u % 4) / 3.0)
+                half = min(half, 0.47 * w / n_trees - 1)
+                self.green[y] |= np.abs(xs - cx) <= half
+            self.trunk[h - 2 :, :] |= (np.abs(xs - cx) <= 0.5)[None, :]
+            self.stars.append((top - 1, int(round(cx))))
+            gy, gx = np.nonzero(self.green & (np.abs(xs[None, :] - cx) <= 0.47 * w / n_trees))
+            keep = (gy >= top + 1) & (gy <= h - 3)
+            gy, gx = gy[keep], gx[keep]
+            m = max(8, int(len(gy) * 0.17))
+            chosen = []
+            for i in self.rng.permutation(len(gy)):
+                if all(abs(gy[i] - cy) + abs(gx[i] - cxx) >= 3 for cy, cxx, _ in chosen):
+                    chosen.append((int(gy[i]), int(gx[i]), 0))
+                if len(chosen) >= m:
+                    break
+            chosen.sort(key=lambda a: (-a[0], a[1]))
+            self.lights.append([(y, x, (i + ti) % len(self.LIGHTS)) for i, (y, x, _) in enumerate(chosen)])
         yy, xx = np.mgrid[0:h, 0:w]
         self.shade = (0.78 + 0.22 * ((xx + yy) % 2)).astype(np.float32)
         self.snow = Snow(width, height, rng=self.rng, density=0.04, backdrop=False)
+        self.sparks = _Particles()
+        self.c = 0.0
+        self._burst = False
+
+    def reset(self) -> None:
+        self.c = 0.0
+        self._burst = False
+        self.sparks.clear()
 
     def render(self, t, dt):
+        self.c += dt
+        total = self.BUILD + self.HOLD + self.FLASH + self.DARK
+        if self.c >= total:
+            self.c -= total
+            self._burst = False
+        c = self.c
         f = self.snow.render(t, dt) * 0.55
         f[self.green] = np.array([0.02, 0.42, 0.07], np.float32) * self.shade[self.green][:, None]
         f[self.trunk] = np.array([0.38, 0.16, 0.03], np.float32)
-        f[self.star] = GOLD * (0.75 + 0.25 * np.sin(t * 3.0))
-        for (y, x), col, sp, ph in zip(
-            self.bauble_pos, self.bauble_col, self.bauble_speed, self.bauble_phase
-        ):
-            f[y, x] = col * (0.25 + 0.75 * (0.5 + 0.5 * np.sin(t * sp + ph)))
+        flash_t = c - (self.BUILD + self.HOLD)
+        in_flash = 0 <= flash_t < self.FLASH
+        dark_t = c - (self.BUILD + self.HOLD + self.FLASH)
+        fade = 1.0 if dark_t < 0 else max(0.0, 1.0 - dark_t / self.DARK)
+        star_on = c >= self.BUILD * 0.97 and dark_t < 0.0
+        if star_on and not self._burst:
+            self._burst = True
+            for sy, sx in self.stars:
+                ang = self.rng.uniform(0, 6.283, 12)
+                self.sparks.add(np.full(12, sx, np.float32), np.full(12, sy, np.float32),
+                                np.cos(ang) * 9, np.sin(ang) * 6, np.array([1.0, 0.9, 0.4], np.float32))
+        for lights in self.lights:
+            n = len(lights)
+            for i, (y, x, ci) in enumerate(lights):
+                on_at = (i / max(1, n)) * self.BUILD * 0.95
+                age = c - on_at
+                if age < 0 and not in_flash and dark_t < 0:
+                    continue
+                if in_flash:
+                    beat = int(flash_t * 5 + i * 0.0) % 2
+                    colour = self.LIGHTS[ci] if beat else np.array([1.0, 1.0, 1.0], np.float32)
+                    a = 1.0
+                elif dark_t >= 0:
+                    colour, a = self.LIGHTS[ci], fade * 0.8
+                else:
+                    pop = max(0.0, 1.0 - age / 0.35)  # a white pop as it switches on
+                    colour = self.LIGHTS[ci] * (1 - pop) + np.array([1.0, 1.0, 1.0], np.float32) * pop
+                    a = 0.65 + 0.35 * (0.5 + 0.5 * np.sin(t * 3.0 + i * 1.7 + ci)) if age > 0.35 else 1.0
+                f[y, x] = np.clip(colour * a, 0, 1)
+        for sy, sx in self.stars:
+            if 0 <= sy < self.h and star_on:
+                tw = 0.75 + 0.25 * np.sin(t * 4.0)
+                if in_flash and int(flash_t * 5) % 2 == 0:
+                    tw = 1.0
+                f[sy, sx] = np.clip(np.array([1.0, 0.85, 0.2], np.float32) * tw + (0.5 if in_flash else 0.0), 0, 1) * fade
+                if self.h >= 12:
+                    for dx, dy in ((-1, 0), (1, 0), (0, 1)):
+                        if 0 <= sx + dx < self.w and 0 <= sy + dy < self.h:
+                            f[sy + dy, sx + dx] = np.maximum(f[sy + dy, sx + dx], np.array([1.0, 0.8, 0.15], np.float32) * 0.6 * tw * fade)
+        if in_flash and self.rng.random() < 20 * dt:  # glitter over the trees
+            ys, xs = np.nonzero(self.green)
+            j = self.rng.integers(0, len(ys))
+            self.sparks.add(xs[j], ys[j], 0.0, 0.0, np.array([1, 1, 1], np.float32))
+        self.sparks.step_and_draw(f, dt, fade=0.5)
         return np.clip(f, 0, 1)
 
 
@@ -1682,6 +1751,325 @@ class SpinTree(_Scene):
         return np.clip(f, 0, 1).astype(np.float32)
 
 
+class SpinStar(_Scene):
+    """Solid 3D stars turning on the spot: gold faces lit from one side, so they
+    flash as they catch the light."""
+
+    name = "star3d"
+    label = "Spinning 3D star"
+    COLOURS = [np.array([1.0, 0.78, 0.12], np.float32), np.array([0.75, 0.88, 1.0], np.float32)]
+
+    def __init__(self, width, height, rng=None):
+        super().__init__(width, height, rng)
+        self.n = max(1, width // 32)
+        R = 0.47 * height
+        self.R = R
+        t = 0.30 * R
+        ring = []
+        for i in range(10):
+            a = -np.pi / 2 + i * np.pi / 5
+            rad = R if i % 2 == 0 else 0.44 * R
+            ring.append((rad * np.cos(a), rad * np.sin(a)))
+        pts, nrm = [], []
+        m = 16
+        grid = [(a / m, b / m) for a in range(m + 1) for b in range(m + 1 - a)]
+        for zsign in (1, -1):  # the two big faces, as fans of triangles round the middle
+            for i in range(10):
+                p, q = np.array(ring[i]), np.array(ring[(i + 1) % 10])
+                for a, b in grid:
+                    xy = a * p + b * q
+                    pts.append((xy[0], xy[1], zsign * t))
+                    nrm.append((0, 0, zsign))
+        for i in range(10):  # the thin edge round the outside
+            p, q = np.array(ring[i]), np.array(ring[(i + 1) % 10])
+            e = q - p
+            nx, ny = e[1], -e[0]
+            ln = np.hypot(nx, ny) or 1.0
+            for u in np.linspace(0, 1, 14):
+                for z in np.linspace(-t, t, 6):
+                    xy = p + u * e
+                    pts.append((xy[0], xy[1], z))
+                    nrm.append((nx / ln, ny / ln, 0))
+        self.pts = np.array(pts, np.float32)
+        self.nrm = np.array(nrm, np.float32)
+        self.snow = Snow(width, height, rng=self.rng, density=0.015, backdrop=False)
+        self.phase = [float(self.rng.uniform(0, 6.28)) for _ in range(self.n)]
+        self.tw = self.rng.uniform(0, 6.28, (width * height // 40, 3))
+
+    def _star(self, f, cx, cy, yaw, tilt, colour):
+        cyw, syw = np.cos(yaw), np.sin(yaw)
+        ct, st = np.cos(tilt), np.sin(tilt)
+
+        def rot(v):
+            x = v[:, 0] * cyw + v[:, 2] * syw
+            z = -v[:, 0] * syw + v[:, 2] * cyw
+            y = v[:, 1] * ct - z * st
+            z2 = v[:, 1] * st + z * ct
+            return x, y, z2
+
+        x, y, z = rot(self.pts)
+        nx, ny, nz = rot(self.nrm)
+        vis = nz > 0.02
+        light = np.array([-0.45, -0.55, 0.70], np.float32)
+        d = np.clip(nx * light[0] + ny * light[1] + nz * light[2], 0, 1)
+        shade = 0.28 + 0.72 * d
+        order = np.argsort(z[vis])
+        px, py = (cx + x[vis])[order], (cy + y[vis])[order]
+        col = colour[None, :] * shade[vis][order][:, None] + np.array([1, 1, 1], np.float32) * (np.clip(d[vis][order] - 0.82, 0, 1) * 3.0)[:, None]
+        _splat(f, px, py, np.clip(col, 0, 1), 1.0)
+
+    def render(self, t, dt):
+        self.clock += dt
+        h, w = self.h, self.w
+        f = self.snow.render(t, dt) * 0.4
+        ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+        for i in range(self.n):
+            cx, cy = (i + 0.5) * w / self.n, (h - 1) / 2.0
+            colour = self.COLOURS[i % 2]
+            glow = np.exp(-(((xs - cx) ** 2 + (ys - cy) ** 2) / (self.R * 1.7) ** 2))[..., None]
+            f = np.maximum(f, colour * glow * 0.16)
+            yaw = self.phase[i] + (1 if i % 2 == 0 else -1) * self.clock * 1.1
+            tilt = 0.25 * np.sin(self.clock * 0.7 + self.phase[i])
+            self._star(f, cx, cy, yaw, tilt, colour)
+            if self.rng.random() < 6 * dt:  # a twinkle near the points
+                a = self.rng.uniform(0, 6.28)
+                _splat(f, cx + np.cos(a) * self.R * 1.25, cy + np.sin(a) * self.R * 1.25, np.array([1, 1, 1], np.float32), 0.9)
+        return np.clip(f, 0, 1).astype(np.float32)
+
+
+class Village(_Scene):
+    """A snowy village at night: lit windows, smoking chimneys, a moon, and now
+    and then Santa's sleigh crossing the sky."""
+
+    name = "village"
+    label = "Snowy village"
+    WALLS = [(0.30, 0.10, 0.08), (0.12, 0.20, 0.34), (0.26, 0.17, 0.08), (0.12, 0.26, 0.16), (0.30, 0.12, 0.22)]
+    WARM = np.array([1.0, 0.72, 0.22], np.float32)
+
+    def __init__(self, width, height, rng=None):
+        super().__init__(width, height, rng)
+        rr = self.rng
+        s = max(0.5, height / 16.0)
+        h, w = height, width
+        base = np.zeros((h, w, 3), np.float32)
+        grad = np.linspace(0, 1, h, dtype=np.float32)[:, None]
+        base[:, :, 2] = 0.05 + 0.07 * grad
+        base[:, :, 1] = 0.01 + 0.03 * grad
+        base[:, :, 0] = 0.01 + 0.02 * grad
+        ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+        mx, my, mr = 0.10 * w, 0.20 * h, max(1.3, 0.11 * h)  # the moon
+        base = np.maximum(base, np.array([0.95, 0.95, 0.80], np.float32) * np.clip(mr + 0.5 - np.hypot(xs - mx, ys - my), 0, 1)[..., None])
+        # distant hills
+        hill = (h - 4.2 * s - 1.3 * s * np.sin(np.arange(w) * 0.12) - 0.8 * s * np.sin(np.arange(w) * 0.31 + 1))
+        base = np.where((ys >= hill[None, :])[..., None], np.array([0.20, 0.26, 0.42], np.float32) * 0.65, base)
+        ground = h - max(1, int(round(1.6 * s)))
+        self.windows, self.chimneys, self.lights = [], [], []
+        x = 1
+        i = 0
+        while x < w - 3:
+            hw = int(round(rr.choice([9, 10, 11, 12]) * s))
+            hw = max(5, hw)
+            if x + hw > w:
+                hw = w - x - 1
+                if hw < 5:
+                    break
+            bh = max(3, int(round(rr.choice([4, 5, 6]) * s)))
+            roof = max(2, int(round(hw * 0.32)))
+            top = ground - bh
+            wall = np.array(self.WALLS[i % len(self.WALLS)], np.float32)
+            base[top:ground, x : x + hw] = wall
+            for r in range(roof):  # a snow-covered pitched roof
+                inset = r
+                y = top - 1 - r
+                if y < 0:
+                    break
+                base[y, x - 1 + inset : x + hw + 1 - inset] = np.array([0.85, 0.9, 1.0], np.float32) * (0.95 - 0.05 * r)
+            # windows (lit later) and a door
+            nwin = 2 if hw >= 8 else 1
+            for j in range(nwin):
+                wx = x + (hw * (2 * j + 1)) // (2 * nwin) - (1 if s >= 1 else 0)
+                wy = top + max(1, bh // 3)
+                self.windows.append((wx, wy, 2 if s >= 1 else 1, float(rr.uniform(0, 6.28)), float(rr.uniform(0.6, 1.0))))
+            dx = x + hw // 2
+            base[ground - max(1, int(2 * s)) : ground, dx : dx + max(1, int(round(s)))] = np.array([0.22, 0.12, 0.05], np.float32)
+            if hw >= 8 or rr.random() < 0.5:
+                cx = x + int(hw * 0.7)
+                ctop = max(0, top - roof)
+                base[ctop : top, cx : cx + 1] = np.array([0.25, 0.1, 0.08], np.float32)
+                self.chimneys.append((cx + 0.5, float(ctop)))
+            if i % 3 == 1:  # roof-edge fairy lights on this one
+                for r in range(roof):
+                    y = top - 1 - r
+                    if y >= 0:
+                        self.lights.append((x - 1 + r, y))
+                        self.lights.append((x + hw - r, y))
+            x += hw + int(rr.choice([1, 2]))
+            i += 1
+        base[ground:, :] = np.array([0.80, 0.88, 1.0], np.float32) * 0.8  # snowy street
+        self.base = base
+        self.s = s
+        self.ground = ground
+        self.snow = Snow(width, height, rng=self.rng, density=0.03, backdrop=False)
+        self.smoke = np.zeros((0, 5), np.float32)
+        self.stars = np.stack([rr.uniform(0.2 * w, w, 10), rr.uniform(0, 0.35 * h, 10), rr.uniform(0, 6.28, 10)], 1)
+
+    def reset(self) -> None:
+        super().reset()
+        self.smoke = np.zeros((0, 5), np.float32)
+
+    def render(self, t, dt):
+        self.clock += dt
+        c, h, w, s = self.clock, self.h, self.w, self.s
+        f = self.base.copy()
+        for sx, sy, ph in self.stars:
+            f[int(sy), int(sx)] = np.maximum(f[int(sy), int(sx)], np.array([0.8, 0.85, 1.0], np.float32) * (0.2 + 0.3 * (0.5 + 0.5 * np.sin(c * 2 + ph))))
+        # Santa passes over every so often
+        cyc = c % 16.0
+        if cyc < 7.0 and h >= 12:
+            x0 = int(round(-36 + cyc / 7.0 * (w + 40)))
+            _draw_team(f, x0, int(0.08 * h + 1.0 * np.sin(c * 2)), 1, c)
+        for wx, wy, size, ph, bright in self.windows:  # lit windows, flickering a little
+            flick = 0.8 + 0.2 * np.sin(c * 1.3 + ph) * np.sin(c * 0.37 + ph * 2)
+            f[wy : wy + size, wx : wx + size] = self.WARM * bright * flick
+        for i, (lx, ly) in enumerate(self.lights):  # chasing fairy lights
+            if 0 <= lx < w and 0 <= ly < h:
+                phase = (c * 2.0 - i * 0.5) % 4.0
+                f[ly, lx] = [(1, 0.1, 0.1), (0.2, 1.0, 0.3), (1, 0.8, 0.1), (0.3, 0.5, 1.0)][int(phase) % 4]
+        for cx, cy in self.chimneys:  # smoke
+            if self.rng.random() < 3.0 * dt:
+                self.smoke = np.vstack([self.smoke, np.array([[cx, cy - 0.5, self.rng.uniform(0.3, 1.2) * s, -self.rng.uniform(1.8, 3.0) * s, 1.0]], np.float32)])
+        if len(self.smoke):
+            self.smoke[:, 0] += self.smoke[:, 2] * dt
+            self.smoke[:, 1] += self.smoke[:, 3] * dt
+            self.smoke[:, 4] -= dt / 2.2
+            self.smoke = self.smoke[(self.smoke[:, 4] > 0) & (self.smoke[:, 1] > -1)]
+            for px, py, _, _, life in self.smoke:
+                ix, iy = int(px), int(py)
+                if 0 <= ix < w and 0 <= iy < h:
+                    f[iy, ix] = np.maximum(f[iy, ix], np.array([0.5, 0.5, 0.58], np.float32) * life * 0.8)
+        f = np.maximum(f, self.snow.render(t, dt) * 0.8)
+        return np.clip(f, 0, 1).astype(np.float32)
+
+
+class Fireplace(_Scene):
+    """A cosy hearth: a flickering fire, a mantelpiece with stockings, a little
+    lit tree on one side and a snowy window on the other."""
+
+    name = "fireplace"
+    label = "Fireplace and stockings"
+    STOCKING = ["WWWW", ".RRR", ".RRR", ".RRR", "TRRR", "TTRR"]
+
+    def __init__(self, width, height, rng=None):
+        super().__init__(width, height, rng)
+        h, w = height, width
+        self.oy = h - 16  # all the layout below is drawn for 16 rows, anchored to the bottom
+        self.cx = w // 2
+        self.fw = 30  # fireplace width
+        self.x0 = self.cx - self.fw // 2
+        self.snow = Snow(w, h, rng=self.rng, density=0.05, backdrop=False)
+        self.stockings = []
+        cols = [((0.9, 0.05, 0.05), (1, 0.8, 0.1)), ((0.1, 0.7, 0.2), (1, 0.2, 0.2)), ((0.15, 0.3, 1.0), (1, 0.8, 0.1)), ((0.9, 0.05, 0.05), (0.2, 0.8, 0.3))]
+        for off, (cr, tr) in zip((-12, -8, 9, 13), cols):
+            sp = Sprite(self.STOCKING, {"R": cr, "T": tr})
+            self.stockings.append((off, sp, float(self.rng.uniform(0, 6.28))))
+        self.flame_ph = self.rng.uniform(0, 6.28, 12)
+        self.embers = _Particles()
+        self.tree_ph = self.rng.uniform(0, 6.28, 8)
+
+    def reset(self) -> None:
+        super().reset()
+        self.embers.clear()
+
+    def _rect(self, f, x, y, w_, h_, col):
+        y += self.oy
+        f[max(0, y) : max(0, y + h_), max(0, x) : max(0, x + w_)] = col
+
+    def render(self, t, dt):
+        self.clock += dt
+        c, h, w, oy = self.clock, self.h, self.w, self.oy
+        f = np.zeros((h, w, 3), np.float32)
+        f[:, :] = np.array([0.10, 0.04, 0.04], np.float32)  # wallpaper
+        flame = 0.8 + 0.2 * np.sin(c * 7.3) * np.sin(c * 3.1 + 1) + 0.06 * self.rng.standard_normal()
+        warm = np.array([1.0, 0.45, 0.1], np.float32)
+        x0, fw = self.x0, self.fw
+        # wall panelling, lit by the fire
+        ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+        glow = np.exp(-(((xs - self.cx) / 22.0) ** 2 + ((ys - (h - 4)) / 9.0) ** 2))[..., None]
+        f = f + warm * glow * 0.22 * flame
+        # brick surround
+        for y in range(4, 16):
+            for x in range(x0, x0 + fw):
+                brick = ((x + (y % 2) * 2) % 4 != 0) and (y % 2 == 0 or True)
+                base = np.array([0.42, 0.14, 0.09], np.float32) if brick else np.array([0.22, 0.10, 0.08], np.float32)
+                d = abs(x - self.cx) / (fw / 2)
+                lit = 0.55 + 0.6 * flame * (1 - 0.5 * d) * (0.4 + 0.6 * (y - 4) / 12)
+                if 0 <= y + oy < h and 0 <= x < w:
+                    f[y + oy, x] = base * lit
+        self._rect(f, x0 - 2, 3, fw + 4, 2, np.array([0.45, 0.25, 0.08], np.float32))  # the mantel
+        self._rect(f, x0 - 2, 3, fw + 4, 1, np.array([0.62, 0.38, 0.14], np.float32))
+        # the firebox
+        bx0, bw = self.cx - 6, 12
+        self._rect(f, bx0 - 1, 7, bw + 2, 9, np.array([0.03, 0.02, 0.02], np.float32))
+        self._rect(f, bx0, 8, bw, 8, np.array([0.06, 0.02, 0.01], np.float32))
+        for i in range(bw):  # the flames
+            ph = self.flame_ph[i % len(self.flame_ph)]
+            centre = 1 - abs((i - bw / 2 + 0.5) / (bw / 2)) ** 1.5
+            ht = (1.5 + 6.5 * centre * flame * (0.7 + 0.3 * np.sin(c * 9 + ph) + 0.15 * np.sin(c * 21 + ph * 2))) * (h / 16 if h < 16 else 1)
+            for j in range(int(ht + 1)):
+                y = 15 - 2 - j + oy  # above the logs
+                if 0 <= y < h:
+                    u = j / max(ht, 1e-3)
+                    col = np.array([1.0, 0.9, 0.35], np.float32) * (1 - u) + np.array([1.0, 0.25, 0.02], np.float32) * u
+                    f[y, bx0 + i] = col * np.clip(1.1 - 0.5 * u, 0, 1)
+        self._rect(f, bx0 + 1, 14, bw - 2, 2, np.array([0.30, 0.15, 0.05], np.float32))  # logs
+        self._rect(f, bx0 + 2, 14, 3, 1, np.array([0.85, 0.30, 0.05], np.float32) * (0.6 + 0.4 * flame))
+        self._rect(f, bx0 + 7, 15, 3, 1, np.array([0.85, 0.30, 0.05], np.float32) * (0.6 + 0.4 * flame))
+        if self.rng.random() < 5 * dt:
+            self.embers.add(self.cx + self.rng.uniform(-3, 3), 12 + oy, self.rng.uniform(-2, 2), -self.rng.uniform(4, 9), np.array([1.0, 0.55, 0.1], np.float32))
+        self.embers.step_and_draw(f, dt, fade=0.9, gravity=-0.5)
+        # stockings along the mantel, swaying a little
+        for off, sp, ph in self.stockings:
+            sway = np.sin(c * 1.6 + ph)
+            sx = self.cx + off - 2
+            for r in range(sp.height):
+                shift = int(round(sway * (r / (sp.height - 1)) * 1.2))
+                y = 5 + r + oy
+                for col in range(sp.width):
+                    if sp.mask[r, col] and 0 <= y < h and 0 <= sx + col + shift < w:
+                        f[y, sx + col + shift] = sp.rgb[r, col] * (0.75 + 0.35 * flame)
+        # a lit tree on the left
+        tx = max(6, x0 // 2 - 1)
+        for r in range(11):
+            half = 1 + r // 2 if r < 9 else 0
+            for xx in range(tx - half, tx + half + 1):
+                y = 4 + r + oy
+                if 0 <= y < h and 0 <= xx < w:
+                    f[y, xx] = np.array([0.05, 0.5, 0.12], np.float32) * (0.8 + 0.2 * flame)
+            if r in (9, 10) and 0 <= 4 + r + oy < h:
+                f[4 + r + oy, tx] = np.array([0.35, 0.18, 0.05], np.float32)
+        lights = [(-1, 3), (1, 5), (-2, 6), (0, 7), (2, 8), (-3, 9)]
+        cols = [(1, 0.1, 0.1), (1, 0.8, 0.1), (0.3, 0.5, 1), (1, 0.3, 0.8), (0.2, 1, 0.3), (1, 0.8, 0.1)]
+        for i, (dx, r) in enumerate(lights):
+            y = 4 + r + oy
+            if 0 <= y < h and (int(c * 2 + i * 0.7) % 3):
+                f[y, tx + dx] = cols[i]
+        if 0 <= 3 + oy < h:
+            f[3 + oy, tx] = np.array([1.0, 0.85, 0.2], np.float32) * (0.7 + 0.3 * np.sin(c * 6))
+        # a snowy window on the right
+        wx = min(w - 11, self.x0 + fw + (w - self.x0 - fw) // 2 - 4)
+        self._rect(f, wx - 1, 4, 10, 9, np.array([0.40, 0.25, 0.10], np.float32))
+        self._rect(f, wx, 5, 8, 7, np.array([0.02, 0.04, 0.12], np.float32))
+        snow = self.snow.render(t, dt)
+        for yy in range(5 + oy, 12 + oy):
+            for xx in range(wx, wx + 8):
+                if 0 <= yy < h and 0 <= xx < w:
+                    f[yy, xx] = np.maximum(f[yy, xx], snow[yy - 5 - oy + 3, (xx - wx) * 8 % w] if False else snow[(yy - 5 - oy) % h, (xx - wx + 20) % w])
+        self._rect(f, wx + 3, 5, 1, 7, np.array([0.40, 0.25, 0.10], np.float32))
+        # the floor
+        self._rect(f, 0, 15, w, 1, np.array([0.22, 0.10, 0.04], np.float32) * (0.7 + 0.5 * flame))
+        return np.clip(f, 0, 1).astype(np.float32)
+
+
 class Eyes(_Scene):
     """A pair of big cartoon eyes, like the LED eyes on the back of a lorry:
     one per panel, glancing about, blinking, winking, rolling, going
@@ -2191,5 +2579,5 @@ class TestPattern(Effect):
 
 
 EFFECTS = [
-    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, SnowballRoll, SpinTree, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, NaughtyNice, Countdown, Rainbow, TestPattern,
+    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, SnowballRoll, SpinTree, SpinStar, Village, Fireplace, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, NaughtyNice, Countdown, Rainbow, TestPattern,
 ]
