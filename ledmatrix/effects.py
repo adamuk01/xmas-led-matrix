@@ -603,7 +603,7 @@ class Snowmen(_Scene):
     def __init__(self, width, height, rng=None):
         super().__init__(width, height, rng)
         k = self.k
-        self.n = max(1, width // (16 * k if k < 2 else 17))
+        self.n = max(1, width // (21 * k if k < 2 else 17))
         self.men = [snowman(self.SCARVES[i % len(self.SCARVES)]) for i in range(self.n)]
         self.man_w = _W(self.men[0][0], k)
         self.snow = Snow(width, height, rng=self.rng, density=0.05, backdrop=True)
