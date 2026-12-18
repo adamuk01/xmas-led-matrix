@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import font_tall
+
 GLYPH_W = 5
 GLYPH_H = 7
 
@@ -142,3 +144,60 @@ def render_mini(text: str, scale: int = 1) -> np.ndarray:
     if scale > 1:
         bitmap = np.repeat(np.repeat(bitmap, scale, axis=0), scale, axis=1)
     return bitmap
+
+
+def render_tall(text: str, spacing: int = 1):
+    """Render mixed-case text with the proportional 16-row font.
+
+    Returns ``(bitmap, char_index)`` like ``render_text``; the bitmap is
+    ``font_tall.HEIGHT`` rows tall.  Unknown characters become '?'.
+    """
+    h = font_tall.HEIGHT
+    cols = []
+    owner = []
+    for i, ch in enumerate(text):
+        glyph = font_tall.GLYPHS.get(ch)
+        if ch == " ":
+            glyph = (0,) * font_tall.SPACE_WIDTH
+        elif glyph is None:
+            glyph = font_tall.GLYPHS["?"]
+        for v in glyph:
+            cols.append([(v >> r) & 1 for r in range(h)])
+            owner.append(i)
+        for _ in range(spacing):
+            cols.append([0] * h)
+            owner.append(i)
+    if not cols:
+        return np.zeros((h, 0), dtype=bool), np.zeros(0, dtype=int)
+    return np.array(cols, dtype=bool).T, np.array(owner, dtype=int)
+
+
+_SMALL_WORDS = {"a", "an", "and", "of", "the", "to", "in", "on", "at"}
+
+
+def nice_case(text: str, sentence: bool = False) -> str:
+    """Turn SHOUTED text into mixed case (text that already has lowercase is left alone)."""
+    if not text.isupper():
+        return text
+    if sentence:
+        return text.capitalize()
+    words = text.lower().split(" ")
+    return " ".join(w if (i and w in _SMALL_WORDS) else w[:1].upper() + w[1:] for i, w in enumerate(words))
+
+
+def render_phrase(text: str, k: int):
+    """Short speech or label text for a scene drawn at picture scale ``k``.
+
+    On 8-row displays this is the 5x7 capitals font; from scale 2 up it is
+    the 16-row mixed-case font (sentence case: "Ho ho ho!").
+    """
+    if k <= 1:
+        return render_text(text, scale=1)
+    return render_tall(nice_case(text, sentence=True))
+
+
+def render_line(text: str, height: int, scale: int = 1):
+    """A line of scrolling text for a display ``height`` rows tall."""
+    if height >= 16:
+        return render_tall(nice_case(text))
+    return render_text(text, scale=scale)

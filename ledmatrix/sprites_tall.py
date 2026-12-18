@@ -1,0 +1,255 @@
+"""Hand-drawn pictures for 16-row displays.
+
+The small sprites in sprites.py are drawn for an 8-row display.  On a taller
+display they used to be enlarged, which made them big and blocky.  These are
+drawn at the real size, with more detail, and are attached to the small ones
+as their ``tall`` variant (see ``Sprite.tall`` and ``Art``).
+"""
+from __future__ import annotations
+
+# Santa, standing, waving (two frames).  11 wide, 16 high.
+SANTA = [
+    [
+        ".....RRW...",
+        "....RRRRW..",
+        "...RRRRRR..",
+        "..RRRRRRR..",
+        "..WWWWWWW..",
+        "..WSSSSSW..",
+        "..WSESESW..",
+        "..WSSPSSW..",
+        "..WWSSSWW..",
+        ".WWWWWWWWW.",
+        ".RRRWWWRRR.",
+        ".RRRRRRRRR.",
+        "SRRBBYBBRRS",
+        ".RRRRRRRRR.",
+        "..RRR.RRR..",
+        ".BBBB.BBBB.",
+    ],
+    [
+        ".....RRW...",
+        "....RRRRW..",
+        "...RRRRRR..",
+        "..RRRRRRR..",
+        "..WWWWWWW.S",
+        "..WSSSSSW.R",
+        "..WSESESWRR",
+        "..WSSPSSWRR",
+        "..WWSSSWWR.",
+        ".WWWWWWWWW.",
+        ".RRRWWWRRR.",
+        ".RRRRRRRRR.",
+        "SRRBBYBBRR.",
+        ".RRRRRRRRR.",
+        "..RRR.RRR..",
+        ".BBBB.BBBB.",
+    ],
+]
+
+# Santa in his sleigh, facing right.  26 wide, 11 high.
+SLEIGH = [
+    "..................RRW.......",
+    ".................RRRRW......",
+    "................RRRRRRR.....",
+    "................WWWWWWW.....",
+    "................WSSESSW.....",
+    "......NN........WSSPSSW.....",
+    ".....NNNN.......WWSSSWW.....",
+    "....NNYNNN....RRRWWWWWRRR...",
+    "...NNNGNNN..RRRRRRRRRRRRRR..",
+    "DDDDDDDDDDDDDDDDDDDDDDDDDDDY",
+    ".YYYYYYYYYYYYYYYYYYYYYYYYYYY",
+    "YY.......................YYY",
+]
+
+# A reindeer with a red nose, facing right, two gallop frames.  12 wide, 10 high.
+REINDEER = [
+    [
+        "........A.A.",
+        ".........AA.",
+        "........NNNN",
+        ".......NNNNR",
+        "NNNNNNNNNN..",
+        "NNNNNNNNN...",
+        "NNNNNNNNN...",
+        "N.N.....N.N.",
+        "N.N.....N.N.",
+        "B.B.....B.B.",
+    ],
+    [
+        "........A.A.",
+        ".........AA.",
+        "........NNNN",
+        ".......NNNNR",
+        "NNNNNNNNNN..",
+        "NNNNNNNNN...",
+        "NNNNNNNNN...",
+        ".N.N...N.N..",
+        "N..N...N..N.",
+        "B..B...B..B.",
+    ],
+]
+
+
+def elf(colour):
+    """An elf: two frames (arms out, arms down).  9 wide, 14 high.  Returns row lists."""
+    return [
+        [
+            "....Y....",
+            "...CCC...",
+            "..CCCCC..",
+            ".WWWWWWW.",
+            "S.SSSSS.S",
+            ".SSESESS.",
+            "..SSPSS..",
+            "...SSS...",
+            "..WWWWW..",
+            "SSCCCCCSS",
+            ".CCBYBCC.",
+            ".CCCCCCC.",
+            "..CC.CC..",
+            ".BBB.BBB.",
+        ],
+        [
+            "....Y....",
+            "...CCC...",
+            "..CCCCC..",
+            ".WWWWWWW.",
+            "S.SSSSS.S",
+            ".SSESESS.",
+            "..SSPSS..",
+            "...SSS...",
+            "..WWWWW..",
+            ".CCCCCCC.",
+            "SCCBYBCCS",
+            ".CCCCCCC.",
+            "..CC.CC..",
+            "..B...B..",
+        ],
+    ]
+
+
+def snowman(scarf):
+    """A snowman, two frames (arms down / right arm waving).  11 wide, 16 high."""
+    return [
+        [
+            "...KKKKK...",
+            "...KKKKK...",
+            "...RRRRR...",
+            "..KKKKKKK..",
+            "...WWWWW...",
+            "..WWEWEWW..",
+            "..WWWOOWW..",
+            "..WEWWWEW..",
+            "...WEEEW...",
+            ".CCCCCCCCC.",
+            "AAWWCCWWWAA",
+            "..WWWEWWW..",
+            ".WWWWWWWWL.",
+            "WWWWWWWWWWL",
+            "WWWWWEWWWWL",
+            ".WWWWWWWLL.",
+        ],
+        [
+            "...KKKKK...",
+            "...KKKKK...",
+            "...RRRRR...",
+            "..KKKKKKK..",
+            "...WWWWW...",
+            "..WWEWEWW..",
+            "..WWWOOWW.A",
+            "..WEWWWEW.A",
+            "...WEEEW.A.",
+            ".CCCCCCCCA.",
+            "AAWWCCWWW..",
+            "..WWWEWWW..",
+            ".WWWWWWWWL.",
+            "WWWWWWWWWWL",
+            "WWWWWEWWWWL",
+            ".WWWWWWWLL.",
+        ],
+    ]
+
+
+def skater(jumper):
+    """An ice skater: two frames (arms out, arms up).  9 wide, 13 high."""
+    return [
+        [
+            "....W....",
+            "...RRR...",
+            "..RRRRR..",
+            "..WWWWW..",
+            "..SESES..",
+            "...SPS...",
+            "..CCCCC..",
+            "SSCCCCCSS",
+            "..CCCCC..",
+            "..CC.CC..",
+            "..BB.BB..",
+            "IIIIIIIII",
+            ".........",
+        ],
+        [
+            "S...W...S",
+            ".S.RRR.S.",
+            "..RRRRR..",
+            "..WWWWW..",
+            "..SESES..",
+            "...SPS...",
+            "..CCCCC..",
+            "..CCCCC..",
+            "..CCCCC..",
+            "..CC.CC..",
+            "..BB.BB..",
+            "IIIIIIIII",
+            ".........",
+        ],
+    ]
+
+
+# A penguin sliding on its belly, facing right.  16 wide, 8 high.
+PENGUIN_SLIDE = [
+    "...........KKK..",
+    "......KKKKKKKKK.",
+    "....KKKKKKKKWKOO",
+    "..KKKWWWWWWWKKK.",
+    ".KKKKWWWWWWWWKK.",
+    "KKKKKKWWWWWKKK..",
+    "..OO..KKKK..OO..",
+    "..........OOOO..",
+]
+
+# A brick chimney with a snowy cap.  12 wide, 6 high.
+CHIMNEY = [
+    "WWWWWWWWWWWW",
+    "LLWWWWWWWWLL",
+    "DNDNDNDNDNDN",
+    "NDNDNDNDNDND",
+    "DNDNDNDNDNDN",
+    "NDNDNDNDNDND",
+]
+
+# Santa's legs kicking out of the top of a chimney, upside down.  10 wide, 8 high.
+SANTA_LEGS = [
+    [
+        "KKK....KKK",
+        "KKK....KKK",
+        "WWW....WWW",
+        ".RR....RR.",
+        ".RRR..RRR.",
+        "..RRRRRR..",
+        "..RRRRRR..",
+        "..RRRRRR..",
+    ],
+    [
+        ".KKK...KKK",
+        ".KKK...KKK",
+        ".WWW...WWW",
+        "..RR...RR.",
+        "..RRR.RRR.",
+        "..RRRRRR..",
+        "..RRRRRR..",
+        "..RRRRRR..",
+    ],
+]

@@ -10,8 +10,9 @@ import datetime as _dt
 
 import numpy as np
 
-from .font import render_mini, render_text
+from .font import render_line, render_mini, render_phrase, render_text
 from .sprites import (
+    Art,
     CANE_HEIGHT, CANE_WIDTH, CHIMNEY, FLAKES, PENGUIN_SLIDE, PRESENT_COLOURS, PRESENT_SHAPES, PUDDING,
     PUDDING_HOLLY, REINDEER, REINDEER_NOSE, SANTA, SANTA_LEGS, SANTA_RUN, SLEIGH, bauble, candy_cane, elf, present, skater, snowman,
 )
@@ -201,7 +202,7 @@ class Scroller(Effect):
 
     def set_text(self, text: str) -> None:
         self.text = text
-        self.bitmap, self.owner = render_text(text + "   ", scale=self.scale)
+        self.bitmap, self.owner = render_line(text + "   ", self.h, self.scale)
         self.offset = float(self.w)
 
     def reset(self) -> None:
@@ -245,7 +246,14 @@ GREETINGS = [
     "MELE KALIKIMAKA",
     "MERI KURISUMASU",
 ]
-# (the font has no accents, so Noel, Hyvaa and Wesolych Swiat lose theirs)
+# (the 5x7 font has no accents, so Noel, Hyvaa and Wesolych Swiat lose theirs there;
+# the 16-row font uses the proper spellings below)
+GREETINGS_TALL = {
+    "JOYEUX NOEL": "Joyeux Noël",
+    "HYVAA JOULUA": "Hyvää joulua",
+    "WESOLYCH SWIAT": "Wesołych Świąt",
+    "NOLLAIG CHRIDHEIL": "Nollaig Chridheil",
+}
 
 
 class Greetings(Scroller):
@@ -263,10 +271,14 @@ class Greetings(Scroller):
         self.next = 0
         self.items = []  # [x, bitmap, colour]
 
+    def _greeting(self, i):
+        g = GREETINGS[i]
+        return GREETINGS_TALL.get(g, g) if self.h >= 16 else g
+
     def _enqueue(self):
         i = self.next
         self.next = (self.next + 1) % len(GREETINGS)
-        bitmap, _ = render_text(GREETINGS[i] + "    ", scale=self.scale)
+        bitmap, _ = render_line(self._greeting(i) + "    ", self.h, self.scale)
         if self.items:
             last = self.items[-1]
             x = max(float(self.w), last[0] + last[1].shape[1])
@@ -344,10 +356,23 @@ class _Scene(Effect):
         self.clock = 0.0
 
 
+def _W(sprite, k):
+    """Width of ``sprite`` at picture scale ``k`` (hand-drawn tall art where there is some)."""
+    return Art(sprite, k).width
+
+
+def _H(sprite, k):
+    return Art(sprite, k).height
+
+
+def _B(sprite, f, x, y, k):
+    Art(sprite, k).blit(f, x, y)
+
+
 def _fit_phrase(phrases, width, k):
     """The first phrase whose text fits ``width`` columns at scale ``k``, or None."""
     for ph in phrases:
-        bitmap, owner = render_text(ph, scale=1, vscale=k)
+        bitmap, owner = render_phrase(ph, k)
         if bitmap.shape[1] - k <= width:  # the last column is letter spacing
             return ph, bitmap, owner
     return None
@@ -381,23 +406,23 @@ def _phase(clock, phases):
 
 def _team_width(k):
     """Width of Santa's sleigh, the reins and two reindeer, as drawn by ``_draw_team``."""
-    return SLEIGH.width * k + 2 * k + 2 * REINDEER[0].width * k + k
+    return _W(SLEIGH, k) + 2 * k + 2 * _W(REINDEER[0], k) + k
 
 
 def _draw_team(f, x0, y0, k, clock):
     """Santa's sleigh at (x0, y0) pulled by two galloping reindeer, all facing right."""
     h, w = f.shape[:2]
-    deer_w = REINDEER[0].width * k
-    deer2_x = x0 + SLEIGH.width * k + 2 * k
+    deer_w = _W(REINDEER[0], k)
+    deer2_x = x0 + _W(SLEIGH, k) + 2 * k
     deer1_x = deer2_x + deer_w + k
     line_y = y0 + 3 * k
     if 0 <= line_y < h:
-        for x in range(max(0, x0 + SLEIGH.width * k), min(w, deer1_x)):
+        for x in range(max(0, x0 + _W(SLEIGH, k)), min(w, deer1_x)):
             f[line_y : line_y + k, x] = GOLD * 0.6
-    SLEIGH.blit(f, x0, y0, k)
+    _B(SLEIGH, f, x0, y0, k)
     gallop = int(clock * 6) % 2
-    REINDEER[gallop].blit(f, deer2_x, y0 + k, k)
-    REINDEER[1 - gallop].blit(f, deer1_x, y0 + k, k)
+    _B(REINDEER[gallop], f, deer2_x, y0 + k, k)
+    _B(REINDEER[1 - gallop], f, deer1_x, y0 + k, k)
 
 
 def _night_sky(f, clock, star_x, star_y, star_phase):
@@ -449,9 +474,9 @@ class Sleigh(_Scene):
         super().__init__(width, height, rng)
         k = self.k
         self.speed = speed * k
-        self.sleigh_w = SLEIGH.width * k
+        self.sleigh_w = _W(SLEIGH, k)
         self.gap = 2 * k
-        self.deer_w = REINDEER[0].width * k
+        self.deer_w = _W(REINDEER[0], k)
         self.group_w = self.sleigh_w + self.gap + self.deer_w + k + self.deer_w
         self.span = width + self.group_w + 16 * k  # one pass, plus a quiet gap
         n = max(8, width * height // 25)
@@ -471,7 +496,7 @@ class Sleigh(_Scene):
         _night_sky(f, self.clock, self.star_x, self.star_y, self.star_phase)
 
         x0 = int(round((self.clock * self.speed) % self.span - self.group_w))
-        spare = max(0, h - SLEIGH.height * k)
+        spare = max(0, h - _H(SLEIGH, k))
         y0 = int(round(spare * (0.5 + 0.5 * np.sin(self.clock * 3.0))))
 
         # glitter left behind the sleigh
@@ -502,12 +527,12 @@ class SantaWave(_Scene):
         super().__init__(width, height, rng)
         k = self.k
         self.snow = Snow(width, height, rng=self.rng, density=0.04, backdrop=True)
-        self.gap = 5 * k
+        self.gap = 5 * k if k < 2 else 4
         self.phrase = None
         self.bitmap = self.owner = None
         for phrase in ("HO HO HO", "HO HO", "HO"):
-            bitmap, owner = render_text(phrase, scale=1, vscale=k)
-            if SANTA[0].width * k + self.gap + bitmap.shape[1] - k <= width:
+            bitmap, owner = render_phrase(phrase, k)
+            if _W(SANTA[0], k) + self.gap + bitmap.shape[1] - k <= width:
                 self.phrase, self.bitmap, self.owner = phrase, bitmap, owner
                 break
 
@@ -515,14 +540,14 @@ class SantaWave(_Scene):
         self.clock += dt
         k, h, w = self.k, self.h, self.w
         f = self.snow.render(t, dt) * 0.6
-        content = SANTA[0].width * k
+        content = _W(SANTA[0], k)
         if self.phrase:
             content += self.gap + self.bitmap.shape[1] - k
         x0 = max(0, (w - content) // 2)
-        SANTA[int(self.clock * 2.5) % 2].blit(f, x0, h - SANTA[0].height * k, k)
+        _B(SANTA[int(self.clock * 2.5) % 2], f, x0, h - _H(SANTA[0], k), k)
         if self.phrase:
             shown = int(self.clock * 3.5) % (len(self.phrase) + 5)  # type it out, then pause
-            tx = x0 + SANTA[0].width * k + self.gap
+            tx = x0 + _W(SANTA[0], k) + self.gap
             ty = max(0, (h - self.bitmap.shape[0]) // 2)
             for c in range(self.bitmap.shape[1]):
                 x = tx + c
@@ -548,7 +573,7 @@ class Elves(_Scene):
         k = self.k
         self.speed = speed * k
         self.elves = [elf(c) for c in self.TUNICS]
-        self.elf_w = self.elves[0][0].width * k
+        self.elf_w = _W(self.elves[0][0], k)
         n = len(self.elves)
         # spacing is chosen so the wrap-around always happens off-screen
         self.spacing = -(-(width + self.elf_w) // n)
@@ -559,12 +584,12 @@ class Elves(_Scene):
         self.clock += dt
         k, h = self.k, self.h
         f = self.snow.render(t, dt) * 0.7
-        eh = self.elves[0][0].height * k
+        eh = _H(self.elves[0][0], k)
         for i, frames in enumerate(self.elves):
             x = int((self.clock * self.speed + i * self.spacing) % self.period) - self.elf_w
             pose = int(self.clock * 3 + i * 0.37) % 2
             y = h - eh - (k if pose else 0)  # hop on every other beat
-            frames[pose].blit(f, x, y, k)
+            _B(frames[pose], f, x, y, k)
         return np.clip(f, 0, 1)
 
 
@@ -578,9 +603,9 @@ class Snowmen(_Scene):
     def __init__(self, width, height, rng=None):
         super().__init__(width, height, rng)
         k = self.k
-        self.n = max(1, width // (21 * k))
+        self.n = max(1, width // (16 * k if k < 2 else 17))
         self.men = [snowman(self.SCARVES[i % len(self.SCARVES)]) for i in range(self.n)]
-        self.man_w = self.men[0][0].width * k
+        self.man_w = _W(self.men[0][0], k)
         self.snow = Snow(width, height, rng=self.rng, density=0.05, backdrop=True)
 
     def render(self, t, dt):
@@ -592,7 +617,7 @@ class Snowmen(_Scene):
             cx = (i + 0.5) * w / self.n
             x = int(round(cx - self.man_w / 2))
             pose = int(self.clock * 4) % 2 if i == active else 0
-            frames[pose].blit(f, x, h - frames[0].height * k, k)
+            _B(frames[pose], f, x, h - _H(frames[0], k), k)
         return np.clip(f, 0, 1)
 
 
@@ -618,7 +643,7 @@ class Presents(_Scene):
             paper, ribbon = PRESENT_COLOURS[i % len(PRESENT_COLOURS)]
             sp = present(shape, paper, ribbon)
             self.items.append((sp, pos))
-            pos += sp.width * k + gap
+            pos += _W(sp, k) + gap
             i += 1
         self.length = pos
         self.maxw = longest
@@ -632,10 +657,10 @@ class Presents(_Scene):
         shift = self.clock * self.speed
         for i, (sp, pos) in enumerate(self.items):
             x = int(round((pos - shift) % self.length)) - self.maxw
-            room = h - sp.height * k
+            room = h - _H(sp, k)
             hop = min(k, room) if int(self.clock * 3 + i * 0.6) % 2 else 0
-            y = h - sp.height * k - hop
-            sp.blit(f, x, y, k)
+            y = h - _H(sp, k) - hop
+            _B(sp, f, x, y, k)
             g = self.glint[i]
             if g[0] > 0:
                 g[0] -= dt
@@ -664,7 +689,7 @@ class BigFlakes(_Scene):
         counts = [max(1, width // (24 * k)), max(2, width // (14 * k)), max(2, width // (10 * k))]
         speeds = [4.0, 3.0, 2.0]
         glow = [1.0, 0.8, 0.6]
-        self.sizes = [FLAKES[0][0].height * k, FLAKES[1][0].height * k, FLAKES[2][0].height * k]
+        self.sizes = [_H(FLAKES[0][0], k), _H(FLAKES[1][0], k), _H(FLAKES[2][0], k)]
         self.flakes = []  # kind, x, y, vy, sway phase, glint phase
         for kind in (2, 1, 0):  # small first, so the big ones are drawn on top
             for _ in range(counts[kind]):
@@ -707,8 +732,8 @@ class SnowballFight(_Scene):
         super().__init__(width, height, rng)
         k = self.k
         self.men = [snowman(RED), [fr.flipped() for fr in snowman(BLUE)]]
-        self.mw = self.men[0][0].width * k
-        self.mh = self.men[0][0].height * k
+        self.mw = _W(self.men[0][0], k)
+        self.mh = _H(self.men[0][0], k)
         self.x = [3 * k, max(3 * k + self.mw + k, width - self.mw - 3 * k)]
         self.snow = Snow(width, height, rng=self.rng, density=0.02, backdrop=True)
         self.reset()
@@ -774,7 +799,7 @@ class SnowballFight(_Scene):
             self.shake[i] = max(0.0, self.shake[i] - dt)
             dx = int(round(np.sin(self.clock * 45) * k * min(1.0, self.shake[i] / 0.3))) if self.shake[i] else 0
             frames = self.men[i]
-            frames[1 if (arm_up and i == thrower) else 0].blit(f, self.x[i] + dx, h - self.mh, k)
+            _B(frames[1 if (arm_up and i == thrower) else 0], f, self.x[i] + dx, h - self.mh, k)
 
         if self.phase == "fly":
             u = self.ptime / self.ball["dur"]
@@ -810,8 +835,8 @@ class Rink(_Scene):
         k = self.k
         self.skate = skater(BLUE)
         self.slide = PENGUIN_SLIDE.flipped()  # heads left
-        self.sw = self.skate[0].width * k
-        self.pw = PENGUIN_SLIDE.width * k
+        self.sw = _W(self.skate[0], k)
+        self.pw = _W(PENGUIN_SLIDE, k)
         self.v_s, self.v_p = 13.0 * k, 22.0 * k
         # the two have different loop lengths, so they pass at different places each lap
         self.per_s = width + self.sw + 18 * k
@@ -836,11 +861,11 @@ class Rink(_Scene):
 
         sx = int(round((self.clock * self.v_s) % self.per_s)) - self.sw
         self._ice_trail(f, sx, -1, 10 * k)
-        self.skate[int(self.clock * 1.5) % 2].blit(f, sx, h - k - self.skate[0].height * k, k)
+        _B(self.skate[int(self.clock * 1.5) % 2], f, sx, h - k - _H(self.skate[0], k), k)
 
         px = w - int(round((self.clock * self.v_p + 0.4 * self.per_p) % self.per_p))
         self._ice_trail(f, px + self.pw, 1, 14 * k)
-        self.slide.blit(f, px, h - k - PENGUIN_SLIDE.height * k, k)
+        _B(self.slide, f, px, h - k - _H(PENGUIN_SLIDE, k), k)
         return np.clip(f, 0, 1)
 
 
@@ -886,7 +911,7 @@ class Candy(_Scene):
                 face = 0
                 if self.rng.random() < 0.08 * dt:
                     self.spin[i] = 0.96
-            self.canes[i][face].blit(f, x, y, k)
+            _B(self.canes[i][face], f, x, y, k)
             if self.glint[i] > 0:  # a flash of light on top of the hook
                 self.glint[i] -= dt
                 a = max(0.0, self.glint[i] / 0.25)
@@ -914,10 +939,10 @@ class Pudding(_Scene):
     def __init__(self, width, height, rng=None):
         super().__init__(width, height, rng)
         k = self.k
-        pw = PUDDING.width * k
+        pw = _W(PUDDING, k)
         self.n = max(1, min(3, width // (pw + 8 * k)))
         self.xs = [int(round((i + 0.5) * width / self.n - pw / 2)) for i in range(self.n)]
-        self.y0 = height - PUDDING.height * k
+        self.y0 = height - _H(PUDDING, k)
         self.offset = [i / self.n + self.rng.uniform(0, 0.15) for i in range(self.n)]
         # the top of the pudding in each of its columns (the holly sprig doesn't count)
         body = PUDDING.mask[1:-1]
@@ -953,9 +978,9 @@ class Pudding(_Scene):
         for i, x0 in enumerate(self.xs):
             blaze = self._blaze(i)
             # a warm glow on the tablecloth around the plate
-            for x in range(max(0, x0 - 3 * k), min(w, x0 + PUDDING.width * k + 3 * k)):
+            for x in range(max(0, x0 - 3 * k), min(w, x0 + _W(PUDDING, k) + 3 * k)):
                 f[h - k :, x] += self.TIP * 0.08 * blaze
-            PUDDING.blit(f, x0, self.y0, k)
+            _B(PUDDING, f, x0, self.y0, k)
             for col, top in self.surface:
                 ph = self.phase[i, col]
                 flick = 0.6 + 0.3 * np.sin(c * 9.0 + ph) + 0.2 * np.sin(c * 23.0 + 2 * ph)
@@ -981,7 +1006,7 @@ class Pudding(_Scene):
                                self.rng.uniform(-2, 2) * k, -self.rng.uniform(5, 9) * k, 1.0]], np.float32)
                 self.sparks = np.vstack([self.sparks, s])
             # the holly stays in front of the flames
-            PUDDING_HOLLY.blit(f, x0, self.y0, k)
+            _B(PUDDING_HOLLY, f, x0, self.y0, k)
         if len(self.sparks):
             self.sparks[:, 0] += self.sparks[:, 2] * dt
             self.sparks[:, 1] += self.sparks[:, 3] * dt
@@ -1006,12 +1031,12 @@ class Chimney(_Scene):
     def __init__(self, width, height, rng=None):
         super().__init__(width, height, rng)
         k = self.k
-        self.x0 = 6 * k
-        self.mouth = self.x0 + CHIMNEY.width * k + 4 * k  # where the speech starts
-        avail = width - self.mouth - k
+        self.x0 = 6 * k if k < 2 else 2  # tall text needs the room
+        self.mouth = self.x0 + _W(CHIMNEY, k) + (4 * k if k < 2 else 3)  # where the speech starts
+        avail = width - self.mouth - 1
         self.phrases = []
         for ph in self.PHRASES:
-            bitmap, owner = render_text(ph, scale=1, vscale=k)
+            bitmap, owner = render_phrase(ph, k)
             if bitmap.shape[1] <= avail:
                 self.phrases.append((ph, bitmap, owner))
         self.durations = [len(ph) * self.CHAR_T + self.HOLD for ph, _, _ in self.phrases]
@@ -1027,15 +1052,15 @@ class Chimney(_Scene):
         k, h, w = self.k, self.h, self.w
         f = self.snow.render(t, dt) * 0.6
         roof_y = h - k
-        chim_y = roof_y - CHIMNEY.height * k
-        legs_y = chim_y - SANTA_LEGS[0].height * k
+        chim_y = roof_y - _H(CHIMNEY, k)
+        legs_y = chim_y - _H(SANTA_LEGS[0], k)
         f[roof_y:, :] = np.array([0.40, 0.50, 0.75], np.float32) * 0.8  # snowy roof
 
         # soot puffs drifting up out of the chimney
         n = self.rng.poisson(7 * dt)
         if n:
             new = np.zeros((n, 5), np.float32)
-            new[:, 0] = self.x0 + CHIMNEY.width * k / 2 + self.rng.uniform(-2 * k, 2 * k, n)
+            new[:, 0] = self.x0 + _W(CHIMNEY, k) / 2 + self.rng.uniform(-2 * k, 2 * k, n)
             new[:, 1] = chim_y
             new[:, 2] = self.rng.uniform(-1.5 * k, 1.5 * k, n)
             new[:, 3] = -self.rng.uniform(4 * k, 7 * k, n)
@@ -1051,8 +1076,9 @@ class Chimney(_Scene):
                 if 0 <= ix < w and 0 <= iy < h:
                     f[iy, ix] = np.maximum(f[iy, ix], np.array([0.42, 0.42, 0.46], np.float32) * life)
 
-        CHIMNEY.blit(f, self.x0, chim_y, k)
-        SANTA_LEGS[int(self.clock * 4) % 2].blit(f, self.x0, legs_y, k)
+        _B(CHIMNEY, f, self.x0, chim_y, k)
+        legs = SANTA_LEGS[int(self.clock * 4) % 2]
+        _B(legs, f, self.x0 + (_W(CHIMNEY, k) - _W(legs, k)) // 2, legs_y, k)
 
         if self.phrases:  # his muffled cries, typed out letter by letter
             total = sum(self.durations)
@@ -1091,8 +1117,8 @@ class Chase(_Scene):
         super().__init__(width, height, rng)
         k = self.k
         self.speed = speed * k
-        self.santa_w = SANTA_RUN[0].width * k
-        self.deer_w = REINDEER[0].width * k
+        self.santa_w = _W(SANTA_RUN[0], k)
+        self.deer_w = _W(REINDEER[0], k)
         self.group_w = self.santa_w + 10 * k + self.deer_w
         run = (width + self.group_w + 4 * k) / self.speed
         self.shout1 = _fit_phrase(["COME BACK!", "OI!", "!"], width, k)
@@ -1127,8 +1153,8 @@ class Chase(_Scene):
         f = self.snow.render(t, dt) * 0.55
         name, local, length = _phase(self.clock, self.phases)
         stride = int(self.clock * 8) % 2
-        santa_y = h - SANTA_RUN[0].height * k
-        deer_base = h - REINDEER[0].height * k
+        santa_y = h - _H(SANTA_RUN[0], k)
+        deer_base = h - _H(REINDEER[0], k)
         hop = k * (int(self.clock * 8) % 2)
         gap = self._gap()
         dist = local * self.speed
@@ -1137,22 +1163,22 @@ class Chase(_Scene):
             sx = int(round(dist - self.group_w))
             dx = sx + self.santa_w + gap
             deer = REINDEER[stride]
-            deer.blit(f, dx, deer_base - hop, k)
+            _B(deer, f, dx, deer_base - hop, k)
             r, c = REINDEER_NOSE
             glow = 0.75 + 0.25 * np.sin(self.clock * 9)
             self._nose(f, dx + c * k, deer_base - hop + r * k, RED * glow)
-            self.run_right[stride].blit(f, sx, santa_y, k)
+            _B(self.run_right[stride], f, sx, santa_y, k)
             if self.rng.random() < 12 * dt:  # snow kicked up behind them
                 self.dust.add([sx, dx], h - k, -3.0 * k, -4.0 * k, SNOW * 0.6)
         elif name == "flee":  # Rudolph chasing Santa back, right to left, siren blazing
             sx = int(round(w + 4 * k - dist))
             dx = sx + self.santa_w + gap
             deer = self.deer_left[stride]
-            deer.blit(f, dx, deer_base - hop, k)
+            _B(deer, f, dx, deer_base - hop, k)
             r, c = REINDEER_NOSE
             siren = RED if int(self.clock * 7) % 2 else self.SIREN_BLUE
             self._nose(f, dx + (REINDEER[0].width - 1 - c) * k, deer_base - hop + r * k, siren)
-            self.run_left[stride].blit(f, sx, santa_y, k)
+            _B(self.run_left[stride], f, sx, santa_y, k)
             if self.rng.random() < 12 * dt:
                 self.dust.add([sx + self.santa_w, dx + self.deer_w], h - k, 3.0 * k, -4.0 * k, SNOW * 0.6)
         else:
@@ -1182,12 +1208,12 @@ class StopHere(_Scene):
         super().__init__(width, height, rng)
         k = self.k
         self.team_w = _team_width(k)
-        self.y0 = max(0, height - SLEIGH.height * k) // 2
+        self.y0 = max(0, height - _H(SLEIGH, k)) // 2
         self.santa = _fit_phrase(["SANTA", "STOP"], width, k)
         self.sign = _fit_phrase(["STOP HERE!", "STOP!", "STOP"], width, k)
         self.hey = _fit_phrase(["HEY!!", "OI!", "!"], width, k)
         self.box = present("small", *PRESENT_COLOURS[0])
-        self.box_w = self.box.width * k
+        self.box_w = _W(self.box, k)
         self.box_x = k
         self.worked = _fit_phrase(["IT WORKS!", "YAY!", "!"], width - self.box_x - self.box_w - k, k)
         self.zoom_t = (width + self.team_w) / (75.0 * k)
@@ -1220,7 +1246,7 @@ class StopHere(_Scene):
         """Where the present is, ``u`` = 0 (leaving the sleigh) to 1 (landed)."""
         k = self.k
         sx, sy = self.stop_x + 5 * k, self.y0
-        ex, ey = self.box_x, self.h - self.box.height * k
+        ex, ey = self.box_x, self.h - _H(self.box, k)
         x = sx + (ex - sx) * u
         y = sy + (ey - sy) * u - 5 * k * np.sin(np.pi * u)
         return int(round(x)), int(round(y))
@@ -1231,7 +1257,7 @@ class StopHere(_Scene):
         f = self.blank()
         _night_sky(f, self.clock, self.star_x, self.star_y, self.star_phase)
         name, local, length = _phase(self.clock, self.phases)
-        bob = int(round(min(1, h - SLEIGH.height * k - self.y0) * (0.5 + 0.5 * np.sin(self.clock * 4))))
+        bob = int(round(min(1, h - _H(SLEIGH, k) - self.y0) * (0.5 + 0.5 * np.sin(self.clock * 4))))
 
         if name == "santa":
             self._sign(f, self.santa, WHITE)
@@ -1258,7 +1284,7 @@ class StopHere(_Scene):
             if int(local * 4) % 2 == 0:  # reversing light on the back of the sleigh
                 f[self.y0 + 4 * k : self.y0 + 5 * k, max(0, x0 - k) : max(0, x0)] = WHITE
             if u < 0.75 and self.rng.random() < 25 * dt:  # snow spraying off the runners
-                self.bits.add(x0 + self.rng.uniform(0, SLEIGH.width * k, 2), self.y0 + 6 * k,
+                self.bits.add(x0 + self.rng.uniform(0, _W(SLEIGH, k), 2), self.y0 + 6 * k,
                               self.rng.uniform(-6 * k, 2 * k, 2), -4.0 * k, SNOW)
         elif name in ("drop", "leave"):
             if name == "drop":
@@ -1269,9 +1295,9 @@ class StopHere(_Scene):
                 _draw_team(f, x0, self.y0 + bob, k, self.clock * 2)
             u = min(1.0, local / 0.9) if name == "drop" else 1.0
             bx, by = self._box_arc(u)
-            self.box.blit(f, bx, by, k)
+            _B(self.box, f, bx, by, k)
         else:  # "worked": the present is delivered
-            self.box.blit(f, self.box_x, h - self.box.height * k, k)
+            _B(self.box, f, self.box_x, h - _H(self.box, k), k)
             if self.worked is not None:
                 ph, bitmap, _ = self.worked
                 tx = self.box_x + self.box_w + k
@@ -1325,13 +1351,13 @@ class Baubles(_Scene):
         for i, sp in enumerate(self.sprites):
             ph = self.phase[i]
             ox = int(round(k * np.sin(c * 1.2 + ph * 1.3)))
-            room = max(0, h - sp.height * k)
+            room = max(0, h - _H(sp, k))
             oy = min(room, int((0.5 + 0.5 * np.sin(c * 1.8 + ph)) * (room + 0.999)))
-            x = int(round((i + 0.5) * w / self.n - sp.width * k / 2)) + ox
+            x = int(round((i + 0.5) * w / self.n - _W(sp, k) / 2)) + ox
             for yy in range(oy):  # the string it hangs from, as it bobs down
                 if 0 <= x + 2 * k < w:
                     f[yy, x + 2 * k : x + 3 * k] = np.array([0.6, 0.6, 0.55], np.float32)
-            sp.blit(f, x, oy, k)
+            _B(sp, f, x, oy, k)
             if self.glint[i] > 0:  # a flash of light on the highlight
                 self.glint[i] -= dt
                 a = max(0.0, self.glint[i] / 0.25)
@@ -1616,9 +1642,11 @@ class NaughtyNice(_Scene):
         self.y0 = max(0, height - 8 * k) // 2
         self.margin = 2 * k
         self.labels = None
-        naughty, nice = render_mini("NAUGHTY", k), render_mini("NICE", k)
-        if naughty.shape[1] + nice.shape[1] + 2 * k <= width:
-            self.labels = (naughty, nice)
+        for lk in range(k, 0, -1):  # the biggest label size that fits both ends
+            naughty, nice = render_mini("NAUGHTY", lk), render_mini("NICE", lk)
+            if naughty.shape[1] + nice.shape[1] + 2 * k <= width:
+                self.labels = (naughty, nice)
+                break
         self.scan_text = _fit_phrase(["SCANNING", "SCAN", "?"], width, k)
         self.nice_text = _fit_phrase(["NICE!", "NICE", "OK!"], width, k)
         coal = np.array([[c == "X" for c in row] for row in self._COAL], bool)
@@ -1626,7 +1654,7 @@ class NaughtyNice(_Scene):
         self.coal_w = self.coal.shape[1]
         self.naughty_text = _fit_phrase(["NAUGHTY!", "NAUGHTY", "BAD!", "!"], width - self.coal_w - 2 * k, k)
         self.error_flash = _fit_phrase(["ERROR!", "ERROR", "ERR", "!"], width, k)
-        self.error_msg = render_text(self.ERROR_MSG, scale=1, vscale=k)[0]
+        self.error_msg = render_phrase(self.ERROR_MSG, k)[0]
         x = np.arange(width, dtype=np.float32)
         u = np.clip((x - self.margin) / max(1, width - 1 - 2 * self.margin), 0, 1)
         self.band_col = np.where(

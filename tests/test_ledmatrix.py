@@ -169,7 +169,7 @@ class SpriteTests(unittest.TestCase):
         sp.blit(f, 0, 0, scale=2)
         self.assertEqual(int((f[:, :, 0] > 0).sum()), 4)  # one pixel became a 2x2 block
         with self.assertRaises(ValueError):
-            Sprite(["Q"])
+            Sprite(["!"])
 
     def test_art_is_consistent(self):
         for frame in SANTA:

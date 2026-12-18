@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import sprites_tall as _T
+
 COLOURS = {
     "R": (1.00, 0.05, 0.05),  # red
     "D": (0.65, 0.00, 0.03),  # dark red
@@ -30,11 +32,17 @@ COLOURS = {
     "T": (1.00, 0.75, 0.15),  # ribbon / trim colour: overridden per present (default gold)
     "I": (0.55, 0.80, 1.00),  # ice blue
     "A": (0.85, 0.45, 0.10),  # bright twig brown (snowman arms; plain brown is too dim on LEDs)
+    "P": (1.00, 0.42, 0.38),  # pink (cheeks, noses)
+    "L": (0.58, 0.66, 0.88),  # shaded snow
+    "Q": (0.62, 0.62, 0.70),  # grey (beard shadow, fur)
+    "M": (0.85, 0.10, 0.08),  # mid red (shading)
+    "E": (0.14, 0.14, 0.20),  # eyes (very dark, but not quite off)
 }
 
 
 class Sprite:
-    def __init__(self, rows, palette=None):
+    def __init__(self, rows, palette=None, tall=None):
+        self.tall = tall  # optional hand-drawn version for 16-row displays
         pal = dict(COLOURS)
         pal.update(palette or {})
         height = len(rows)
@@ -65,6 +73,7 @@ class Sprite:
         s.rgb = self.rgb[:, ::-1].copy()
         s.mask = self.mask[:, ::-1].copy()
         s._cache = {}
+        s.tall = self.tall.flipped() if self.tall is not None else None
         return s
 
     def _scaled(self, k: int):
@@ -481,3 +490,56 @@ SANTA_RUN = [
 
 # Where Rudolph's nose is on a REINDEER sprite facing right: (row, column).
 REINDEER_NOSE = (2, 7)
+
+
+class Art:
+    """A sprite at a given picture scale ``k``: uses the hand-drawn tall version
+    from scale 2 up (and enlarges it further for k = 4, 6, ...)."""
+
+    def __init__(self, sprite: Sprite, k: int):
+        if k >= 2 and sprite.tall is not None:
+            self.sprite, self.k = sprite.tall, max(1, k // 2)
+        else:
+            self.sprite, self.k = sprite, k
+
+    @property
+    def width(self) -> int:
+        return self.sprite.width * self.k
+
+    @property
+    def height(self) -> int:
+        return self.sprite.height * self.k
+
+    def blit(self, frame, x, y, brightness=1.0):
+        self.sprite.blit(frame, x, y, self.k, brightness)
+
+
+# --- attach the hand-drawn tall versions ------------------------------------
+
+
+def _with_tall(factory, tall_rows):
+    """Wrap a colour-taking sprite factory so its frames carry the tall drawings."""
+
+    def make(colour):
+        frames = factory(colour)
+        for frame, rows in zip(frames, tall_rows(colour)):
+            frame.tall = Sprite(rows, {"C": colour})
+        return frames
+
+    make.__doc__ = factory.__doc__
+    return make
+
+
+elf = _with_tall(elf, _T.elf)
+snowman = _with_tall(snowman, _T.snowman)
+skater = _with_tall(skater, _T.skater)
+
+for _small, _rows in zip(SANTA, _T.SANTA):
+    _small.tall = Sprite(_rows)
+SLEIGH.tall = Sprite(_T.SLEIGH)
+for _small, _rows in zip(REINDEER, _T.REINDEER):
+    _small.tall = Sprite(_rows)
+PENGUIN_SLIDE.tall = Sprite(_T.PENGUIN_SLIDE)
+CHIMNEY.tall = Sprite(_T.CHIMNEY)
+for _small, _rows in zip(SANTA_LEGS, _T.SANTA_LEGS):
+    _small.tall = Sprite(_rows)
