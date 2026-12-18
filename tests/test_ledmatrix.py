@@ -71,6 +71,16 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(sorted(m.ravel().tolist()), list(range(512)))
         self.assertEqual(m[8, 0], 256)  # second panel continues the chain below
 
+    def test_bottom_first(self):
+        lay = Layout(width=64, height=16, start="bl", bottom_first=True)
+        m = lay.physical_index_map()
+        self.assertEqual(sorted(m.ravel().tolist()), list(range(1024)))
+        self.assertEqual(m[15, 0], 0)  # first LED: bottom-left of the bottom row
+        self.assertEqual(m[8, 0], 7)  # first column runs up that row
+        self.assertEqual(m[7, 0], 512)  # the second output starts the top row
+        top = Layout(width=64, height=16, start="bl").physical_index_map()
+        self.assertEqual(top[7, 0], 0)  # default order is unchanged: first output = top row
+
     def test_validation(self):
         with self.assertRaises(ValueError):
             Layout(height=15)

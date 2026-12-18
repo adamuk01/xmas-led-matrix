@@ -47,6 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--no-serpentine", action="store_true")
     g.add_argument("--rotate-odd-panels", action="store_true",
                    help="stacked panels only: every second panel is mounted rotated 180 degrees")
+    g.add_argument("--bottom-first", action="store_true",
+                   help="stacked panels only: the first LEDs (first output) feed the bottom row of panels")
     g.add_argument("--no-wled-control", action="store_true",
                    help="don't call WLED's JSON API for power on/off")
 
@@ -72,6 +74,7 @@ def main(argv=None) -> int:
             serpentine=not args.no_serpentine,
             start=args.start,
             rotate_odd_panels=args.rotate_odd_panels,
+            bottom_first=args.bottom_first,
         )
         show = Show(layout.width, layout.height, start=args.effect, text=args.text, seed=args.seed)
     except ValueError as exc:
