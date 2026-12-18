@@ -10,6 +10,7 @@ import argparse
 import socket
 import struct
 import time
+import urllib.request
 
 
 def main():
@@ -20,8 +21,20 @@ def main():
     ap.add_argument("--seconds", type=float, default=10.0)
     args = ap.parse_args()
 
+    # WLED ignores realtime data while it is switched off, so turn it on first.
+    try:
+        req = urllib.request.Request(
+            f"http://{args.ip}/json/state",
+            data=b'{"on":true}',
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        urllib.request.urlopen(req, timeout=2).read()
+    except Exception as exc:
+        print("could not switch WLED on:", exc)
+
     half = args.count // 2
-    data = bytes([0, 0, 40]) * half + bytes([40, 0, 0]) * (args.count - half)
+    data = bytes([0, 0, 80]) * half + bytes([80, 0, 0]) * (args.count - half)
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     end = time.time() + args.seconds
     seq = 0
