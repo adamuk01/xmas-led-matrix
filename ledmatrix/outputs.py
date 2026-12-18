@@ -62,7 +62,9 @@ class DDPOutput:
 
     def send(self, rgb: np.ndarray) -> None:
         data = self.lut[self._wire_order(rgb)].tobytes()
-        self.seq = self.seq % 15 + 1
+        # Sequence number 0 means "not used" in DDP.  WLED's out-of-sequence filter
+        # skips it, so no frame can be dropped as a "late packet".
+        self.seq = 0
         total = len(data)
         for off in range(0, total, DDP_CHUNK):
             part = data[off : off + DDP_CHUNK]

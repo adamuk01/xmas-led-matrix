@@ -39,7 +39,7 @@ def main():
     end = time.time() + args.seconds
     seq = 0
     while time.time() < end:
-        seq = seq % 15 + 1
+        seq = 0  # DDP sequence 0 = not used; WLED skips its out-of-sequence filter
         for off in range(0, len(data), args.chunk):
             part = data[off : off + args.chunk]
             push = 0x01 if off + args.chunk >= len(data) else 0x00
