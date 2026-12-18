@@ -302,6 +302,31 @@ PRESENT_SHAPES = {
         "TTTT",
         "CTTC",
     ],
+    "tin": [  # 5x5, a round tin
+        ".TTT.",
+        "HCCCD",
+        "HCWCD",
+        "HCCCD",
+        ".TTT.",
+    ],
+    "bag": [  # 5x6, a gift bag
+        ".T.T.",
+        "..T..",
+        "CCTCC",
+        "CWTCC",
+        "CCTCC",
+        "CCCCC",
+    ],
+    "ginger": [  # 5x7, a gingerbread man
+        ".GGG.",
+        ".GWG.",
+        "GGGGG",
+        ".GRG.",
+        ".GGG.",
+        ".G.G.",
+        "G...G",
+    ],
+    "cane": [".TT.", "T..T", "T...", "T...", "T..."],  # replaced by a real candy cane in present()
 }
 
 # (paper, ribbon) pairs
@@ -316,8 +341,18 @@ PRESENT_COLOURS = [
 
 
 def present(shape: str, paper, ribbon) -> Sprite:
-    """One wrapped present: ``shape`` is a key of PRESENT_SHAPES."""
-    return Sprite(PRESENT_SHAPES[shape], {"C": paper, "T": ribbon})
+    """One wrapped present (or a cane, tin, bag or gingerbread man): ``shape`` is a key of PRESENT_SHAPES."""
+    p = np.array(paper, np.float32)
+    pal = {"C": tuple(p), "T": ribbon, "D": tuple(p * 0.55), "H": tuple(p * 0.5 + 0.5), "W": (0.95, 0.95, 0.95),
+           "G": (0.85, 0.50, 0.15), "R": (1.0, 0.1, 0.1)}
+    if shape == "cane":
+        stripe = (1.0, 0.05, 0.05) if p.min() > 0.8 else tuple(p)
+        return candy_cane(stripe)  # already carries its own tall version
+    if shape == "ginger":
+        pal["W"] = (1.0, 1.0, 1.0)
+        return Sprite(PRESENT_SHAPES[shape], pal, tall=Sprite(_T.GINGERBREAD, pal))
+    tall = _T.GIFTS.get(shape)
+    return Sprite(PRESENT_SHAPES[shape], pal, tall=Sprite(tall, pal) if tall else None)
 
 
 # A penguin belly-sliding to the right.  8 wide, 4 high.  Use .flipped() for left.

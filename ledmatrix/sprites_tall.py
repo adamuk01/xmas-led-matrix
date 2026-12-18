@@ -307,3 +307,61 @@ FLAKES = [
         ["L.L", ".W.", "L.L"],
     ],
 ]
+
+
+# --- presents for 16-row displays -------------------------------------------
+# C paper, T ribbon, H lit edge of the paper, D shaded edge, W a pattern dot.
+
+_BOW = [".TT.TT.", "T..T..T", ".TTTTT."]
+
+
+def _gift(w, h, dots=True):
+    """A wrapped box ``w`` wide: a three-row bow, then a lid, then the body with a cross of ribbon."""
+    pad = (w - 7) // 2
+    rows = ["." * pad + r + "." * (w - 7 - pad) for r in _BOW]
+    mid = w // 2
+    cross = 3 + (h - 3) // 2 + 1
+    for y in range(h):
+        if y == 2:
+            row = ["D"] * w
+        else:
+            row = ["H"] + ["C"] * (w - 2) + ["D"]
+            if dots and y > 2 and (y % 2 == 0):
+                for x in range(2 + (y // 2) % 2, w - 2, 4):
+                    row[x] = "W"
+        row[mid] = "T"
+        if y + 3 == cross or y == h - 1 and False:
+            row = ["T"] * w
+        rows.append("".join(row))
+    rows[-1] = "".join("D" if c in "HC" else c for c in rows[-1])
+    return rows
+
+
+GIFTS = {
+    "box": _gift(11, 8),
+    "tall": _gift(7, 11),
+    "wide": _gift(15, 6),
+    "small": _gift(7, 5, dots=False),
+    "tin": [
+        ".TTTTTTT.", "TTTTTTTTT", "HCCCCCCCD", "HCCWWWCCD", "HCWTTTWCD", "HCCWWWCCD",
+        "HCCCCCCCD", "HCCCCCCCD", "TTTTTTTTT", ".DDDDDDD.",
+    ],
+    "bag": [
+        ".TT.TT.TT", "T..T.T..T", ".TTTTTTT.", "..HCTCD..", ".HCCTCCD.", "HCCCTCCCD",
+        "HCWCTCCWD", "HCCCTCCCD", "HCCWTWCCD", "HCCCTCCCD", "DDDDDDDDD",
+    ],
+}
+GINGERBREAD = [
+    "..GGGGG..",
+    ".GGGGGGG.",
+    ".GGWGWGG.",
+    ".GGGGGGG.",
+    "..GWGWG..",
+    "GGGGGGGGG",
+    "GGGGRGGGG",
+    ".GGGWGGG.",
+    "..GGRGG..",
+    ".GGGGGGG.",
+    ".GG...GG.",
+    "GG.....GG",
+]

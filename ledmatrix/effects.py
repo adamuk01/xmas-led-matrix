@@ -724,7 +724,7 @@ class Presents(_Scene):
 
     name = "presents"
     label = "Present parade"
-    ORDER = ["box", "tall", "small", "wide", "box", "small", "tall", "wide"]
+    ORDER = ["box", "cane", "tall", "tin", "small", "ginger", "wide", "bag", "box", "cane", "small", "tall"]
 
     def __init__(self, width, height, rng=None, speed=12.0):
         super().__init__(width, height, rng)
