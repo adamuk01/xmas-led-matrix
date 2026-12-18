@@ -47,6 +47,16 @@ python -m ledmatrix --wled 192.168.1.102 --physical --start br --brightness 0.4
 python -m ledmatrix --wled 192.168.1.102 --physical --start br --no-sim   # real matrix only
 ```
 
+Phase 2 (four panels, 64 x 16, two outputs, 1024 LEDs) uses:
+
+```bash
+python -m ledmatrix --wled 192.168.1.157 --width 64 --height 16 --panel-height 8 --physical --start bl,br --brightness 0.4
+```
+
+Set WLED's maximum current to about 12000 mA for four panels (the default
+850 mA makes streamed frames look blank), and make sure its 2D configuration is
+a plain strip.
+
 Use your own controller's address. Frames go out as DDP packets (UDP port 4048),
 30 per second by default. WLED needs UDP realtime receiving on, which it is by
 default.
@@ -56,7 +66,8 @@ There are two ways to deal with the wiring order of the LEDs:
 * **`--physical` (used here):** this program works out the zig-zag order and
   WLED stays a plain 1D strip of 512 LEDs. Describe the wiring with
   `--wiring columns|rows`, `--start tl|tr|bl|br` (the corner where LED 0 is, as
-  you look at the display), `--no-serpentine` and `--rotate-odd-panels`.
+  you look at the display; one corner per panel row, top to bottom, with a comma
+  list such as `bl,br`), `--no-serpentine` and `--rotate-odd-panels`.
 * **Without `--physical`:** the program sends plain left-to-right, top-to-bottom
   pixels and WLED's own 2D matrix settings do the translation. Set one 64 x 8
   matrix in WLED to match the wiring. Do not combine this with `--physical`.

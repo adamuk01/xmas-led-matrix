@@ -72,7 +72,8 @@ two supplies is harmful.
 
 The build above is phase 1: two panels, one 5 V 10 A supply. Phase 2 stacks two
 more panels under the first two to make a 64 x 16 display of 1024 LEDs. This
-layout is **planned and has not been tested on the hardware yet**.
+layout is built and working: the command is below. (The 4-panel, one-supply wiring
+shown here is as built; the rows' orientation had to be found with the test pattern.)
 
 ![Wiring: one 5 V 60 A supply, four panels and the controller](images/wiring-4-panels.png)
 
@@ -86,15 +87,20 @@ layout is **planned and has not been tested on the hardware yet**.
   which chains to panel 4. Each output carries 512 LEDs, which gives about twice
   the frame rate of one 1024-LED chain (a single chain is limited to about 30 fps
   by the WS2812B timing). Set up both outputs in WLED, 512 LEDs each.
-* **Run it with:** `--width 64 --height 16 --panel-height 8 --physical --start br`,
-  then check the orientation with `--effect test` as in the section below.
-  If the first output feeds the **bottom** row of panels, add `--bottom-first`.
-  If a row's data lead enters at the left end, use `--start bl` instead of
-  `--start br`. If the two rows differ, give one corner per row, top to bottom,
-  for example `--start br,bl`. If the lower row is mounted upside-down, add `--rotate-odd-panels`.
-  Scenes scale by height / 8, so sprites may need redrawing for 16 rows.
-* **Current:** keep WLED's maximum current at about **12000 mA** for four panels.
-  The supply could deliver far more, but the thin tracks on the panels cannot.
+* **Run it with:** the command that works on the built version (top row fed from the
+  left, bottom row from the right, GPIO2 and GPIO16 swapped so the first output
+  feeds the top row):
+  `python -m ledmatrix --wled 192.168.1.157 --width 64 --height 16 --panel-height 8 --physical --start bl,br --brightness 0.4`.
+  Find your own with `--effect test` (see the orientation section). `--start` takes
+  one corner per panel row, top to bottom. If the first output feeds the **bottom**
+  row, add `--bottom-first`; if a lower row is mounted upside-down, add
+  `--rotate-odd-panels`. Scenes scale by height / 8, so sprites may need redrawing
+  for 16 rows.
+* **Current:** set WLED's maximum current to about **12000 mA** for four panels.
+  WLED's default of 850 mA is far too low for 1024 LEDs: it dims the output so
+  much that streamed (DDP) frames look completely blank while WLED itself still
+  shows a little light.
+    The supply could deliver far more, but the thin tracks on the panels cannot.
   Keep the 5 A fuses.
 * **Before connecting panels:** wire the mains side properly (earth to the case
   earth screw, a 5 A fuse in the plug, since the supply is rated 3.8 A input and a 3 A fuse is too small, mains terminals covered), then
