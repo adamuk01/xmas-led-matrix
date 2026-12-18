@@ -53,14 +53,45 @@ Phase 2 (four panels, 64 x 16, two outputs, 1024 LEDs) uses:
 python -m ledmatrix --wled 192.168.1.157 --width 64 --height 16 --panel-height 8 --physical --start bl,br --brightness 0.4
 ```
 
-The scenes were drawn for 8 rows. On a taller display they are enlarged (2x on 64 x 16)
-with a smoothing pixel-art scaler, and the speech text in the scenes is stretched
-vertically only, so it still fits the width. Add `--scale 1` to draw the sprites at
-their original size instead.
+## Display sizes: 64 x 8 and 64 x 16
 
-Set WLED's maximum current to about 12000 mA for four panels (the default
-850 mA makes streamed frames look blank), and make sure its 2D configuration is
-a plain strip.
+| | Phase 1 | Phase 2 |
+|---|---|---|
+| Panels | 2 x 8x32 | 4 x 8x32 (two stacked pairs) |
+| Size | 64 x 8 (512 LEDs) | 64 x 16 (1024 LEDs) |
+| WLED outputs | one (GPIO 16) | two (GPIO 16 and GPIO 2, 512 each) |
+| WLED max current | about 6000 mA | about 12000 mA |
+| Command | `--physical --start br` | `--width 64 --height 16 --panel-height 8 --physical --start bl,br` |
+
+The same program drives both. Nothing else needs changing except the address
+and those flags. Run one copy per display, each with its own `--wled` address.
+
+**How the pictures adapt.** The scenes pick their artwork from the display height:
+
+* **8 rows:** the original small sprites and the 5x7 capitals font.
+* **16 rows or more:** hand-drawn taller sprites (`ledmatrix/sprites_tall.py`) and a
+  taller mixed-case font (`ledmatrix/font_tall.py`, so lowercase and accents such as
+  "Joyeux Noel" work). "Santa says hello" scrolls "Ho ho ho" past Santa, since it
+  does not fit beside him.
+* Add `--scale 1` to force the small art on a tall display, or `--scale 2` for the
+  enlarged versions.
+* A sprite without a tall version is enlarged with a smoothing pixel-art scaler.
+
+**Things that bit me on the 64 x 16 build:**
+
+* WLED's maximum current must be raised (about 12000 mA). At the default of 850 mA
+  the streamed frames look blank even though WLED reports the stream as live.
+* WLED must stay a plain 1D strip (2D configuration set to strip).
+* The first output (pixels 0 to 511) feeds the top pair of panels. If the top and
+  bottom are swapped, swap the two data leads or use `--bottom-first`.
+* `--start` takes one corner per panel row, top to bottom. Here the top row is fed
+  from the left (`bl`) and the bottom row from the right (`br`).
+* Run `--effect test` first (see below) to check the orientation.
+* Diagnose a blank display with `curl http://IP/json/info` while it streams: you
+  want `"live": true` and `"lm": "DDP"`.
+* At 1024 LEDs on one chain the limit is about 30 fps, so use both outputs.
+
+The wiring, power and parts for phase 2 are in [docs/build-notes.md](docs/build-notes.md).
 
 Use your own controller's address. Frames go out as DDP packets (UDP port 4048),
 30 per second by default. WLED needs UDP realtime receiving on, which it is by
@@ -180,8 +211,11 @@ you can add your own. Draw it on a frame inside an effect with
 off. `sprite.flipped()` mirrors it, and `elf(colour)` shows how to give one
 picture a different colour per copy.
 
-On a taller display (16 rows or more) the scenes scale the pictures up
-automatically.
+On a taller display (16 rows or more) a sprite can carry a hand-drawn bigger
+version in its `.tall` attribute (see `ledmatrix/sprites_tall.py` and the end of
+`sprites.py`). The scenes use that when there is one and enlarge the small one
+otherwise. To change a tall picture, edit its rows in `sprites_tall.py`.
+`tools/make_tall_font.py` regenerates the tall font (it needs Pillow and DejaVu Sans Bold).
 
 ## Adding your own effect
 
@@ -213,8 +247,9 @@ See `ledmatrix.service` for a systemd unit. It already has the flags used on thi
   60 fps is the hardware limit.
 * WLED returns to its own effect a couple of seconds after frames stop, so if
   you stop this program the matrix goes back to whatever WLED was set to.
-* Only capitals, digits and basic punctuation are in the scrolling-text font.
-  Lowercase is shown as capitals and other characters as `?`.
+* On 8-row displays only capitals, digits and basic punctuation are in the
+  text font: lowercase is shown as capitals and other characters as `?`. On
+  16 rows or more the tall font has lowercase and Latin-1 accents.
 * Built and run on the hardware in `docs/`: the orientation test and the
   `--physical --start br` settings are confirmed on it. The packet format, frame
   rate and controls are also covered by the tests, which use a fake WLED
