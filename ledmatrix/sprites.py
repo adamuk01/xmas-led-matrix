@@ -451,7 +451,13 @@ def candy_cane(stripe=(1.00, 0.05, 0.05), white=(0.95, 0.95, 0.95)) -> Sprite:
             "." if ch == "." else ("S" if (x + y) // 2 % 2 == 0 else "W")
             for x, ch in enumerate(row)
         ))
-    return Sprite(rows, {"S": stripe, "W": white})
+    tall = []
+    for y, row in enumerate(_T.CANE):
+        tall.append("".join(
+            "." if ch == "." else ("S" if (x + y) // 3 % 2 == 0 else "W")
+            for x, ch in enumerate(row)
+        ))
+    return Sprite(rows, {"S": stripe, "W": white}, tall=Sprite(tall, {"S": stripe, "W": white}))
 
 CANE_HEIGHT = len(_CANE)
 CANE_WIDTH = len(_CANE[0])
@@ -460,6 +466,10 @@ CANE_WIDTH = len(_CANE[0])
 PUDDING_HOLLY = Sprite([
     ".....GRG....",
 ])
+PUDDING.tall = Sprite(_T.PUDDING, {
+    "P": (0.48, 0.20, 0.05), "C": (0.85, 0.05, 0.10), "I": (0.70, 0.78, 0.95),
+})
+PUDDING_HOLLY.tall = Sprite(_T.PUDDING_HOLLY)
 
 
 # Santa running to the right, two frames: bobble flying out behind his hat,

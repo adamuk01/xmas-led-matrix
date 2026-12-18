@@ -253,3 +253,39 @@ SANTA_LEGS = [
         "..RRRRRR..",
     ],
 ]
+
+
+# A candy cane, hook to the right.  8 wide, 15 high.  ("#" is striped by candy_cane().)
+CANE = [
+    "..####..",
+    ".######.",
+    "###..###",
+    "###..###",
+    "###...##",
+    "###.....",
+    "###.....",
+    "###.....",
+    "###.....",
+    "###.....",
+    "###.....",
+    "###.....",
+    "###.....",
+    "###.....",
+    "###.....",
+]
+
+# A Christmas pudding on a plate, holly on top.  16 wide, 11 high (2 holly rows, 2 plate rows).
+PUDDING = [
+    "......GG.G......",
+    ".....GGRRGG.....",
+    "....WWWWWWWW....",
+    "...WWPPWWPPWW...",
+    "..WPPPPWWPPPPW..",
+    ".PPPCPPPPPPCPPP.",
+    "PPPPPPPPPPPPPPPP",
+    "PPCPPPPPPPPPCPPP",
+    ".PPPPPPPPPPPPPP.",
+    "IIIIIIIIIIIIIIII",
+    ".IIIIIIIIIIIIII.",
+]
+PUDDING_HOLLY = PUDDING[:2] + ["................"] * 9

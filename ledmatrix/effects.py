@@ -530,28 +530,40 @@ class SantaWave(_Scene):
         self.gap = 5 * k if k < 2 else 4
         self.phrase = None
         self.bitmap = self.owner = None
+        self.scroll = False
         for phrase in ("HO HO HO", "HO HO", "HO"):
             bitmap, owner = render_phrase(phrase, k)
             if _W(SANTA[0], k) + self.gap + bitmap.shape[1] - k <= width:
                 self.phrase, self.bitmap, self.owner = phrase, bitmap, owner
                 break
+        if k >= 2 and self.phrase != "HO HO HO":  # too wide to sit beside Santa: let the full laugh scroll past him
+            self.phrase = "HO HO HO"
+            self.bitmap, self.owner = render_phrase(self.phrase, k)
+            self.scroll = True
 
     def render(self, t, dt):
         self.clock += dt
         k, h, w = self.k, self.h, self.w
         f = self.snow.render(t, dt) * 0.6
-        content = _W(SANTA[0], k)
-        if self.phrase:
+        sw = _W(SANTA[0], k)
+        content = sw
+        if self.phrase and not self.scroll:
             content += self.gap + self.bitmap.shape[1] - k
-        x0 = max(0, (w - content) // 2)
+        x0 = 1 if self.scroll else max(0, (w - content) // 2)
         _B(SANTA[int(self.clock * 2.5) % 2], f, x0, h - _H(SANTA[0], k), k)
         if self.phrase:
-            shown = int(self.clock * 3.5) % (len(self.phrase) + 5)  # type it out, then pause
-            tx = x0 + _W(SANTA[0], k) + self.gap
+            tx = x0 + sw + self.gap
             ty = max(0, (h - self.bitmap.shape[0]) // 2)
-            for c in range(self.bitmap.shape[1]):
-                x = tx + c
-                if x >= w or self.owner[c] >= shown:
+            bw = self.bitmap.shape[1]
+            if self.scroll:
+                shown = len(self.phrase)
+                pos = w - int((self.clock * 16 * (k if k < 2 else 1)) % (bw + w - tx + 8))
+            else:
+                shown = int(self.clock * 3.5) % (len(self.phrase) + 5)  # type it out, then pause
+                pos = tx
+            for c in range(bw):
+                x = pos + c
+                if not tx <= x < w or self.owner[c] >= shown:
                     continue
                 col = self.bitmap[:, c]
                 if col.any():
@@ -880,7 +892,8 @@ class Candy(_Scene):
     def __init__(self, width, height, rng=None):
         super().__init__(width, height, rng)
         k = self.k
-        self.cw = CANE_WIDTH * k
+        self.cw = _W(candy_cane(), k)
+        self.ch = _H(candy_cane(), k)
         self.n = max(1, width // (self.cw + 3 * k))
         self.canes = []
         for i in range(self.n):
@@ -899,7 +912,7 @@ class Candy(_Scene):
         self.clock += dt
         c, k, h, w = self.clock, self.k, self.h, self.w
         f = self.snow.render(t, dt) * 0.6
-        rest = h - CANE_HEIGHT * k
+        rest = h - self.ch
         for i in range(self.n):
             x = int(round((i + 0.5) * w / self.n - self.cw / 2))
             hop = max(0.0, np.sin(c * 4.0 - i * 0.7))  # a hopping wave along the row
@@ -915,7 +928,7 @@ class Candy(_Scene):
             if self.glint[i] > 0:  # a flash of light on top of the hook
                 self.glint[i] -= dt
                 a = max(0.0, self.glint[i] / 0.25)
-                gx = x + (2 if face == 0 else self.cw // k - 3) * k
+                gx = x + ((2 if face == 0 else self.cw // k - 3) * k if k < 2 else (3 if face == 0 else self.cw - 4))
                 for yy in range(y, y + k):
                     for xx in range(gx, gx + k):
                         if 0 <= xx < w and 0 <= yy < h:
@@ -939,19 +952,23 @@ class Pudding(_Scene):
     def __init__(self, width, height, rng=None):
         super().__init__(width, height, rng)
         k = self.k
-        pw = _W(PUDDING, k)
+        art = Art(PUDDING, k)
+        self.spr, ke = art.sprite, art.k  # the sprite drawn, and how much it is enlarged
+        self.ke = ke
+        hr = 2 if art.sprite is not PUDDING else 1  # holly rows on top and plate rows underneath
+        pw = art.width
         self.n = max(1, min(3, width // (pw + 8 * k)))
         self.xs = [int(round((i + 0.5) * width / self.n - pw / 2)) for i in range(self.n)]
         self.y0 = height - _H(PUDDING, k)
         self.offset = [i / self.n + self.rng.uniform(0, 0.15) for i in range(self.n)]
         # the top of the pudding in each of its columns (the holly sprig doesn't count)
-        body = PUDDING.mask[1:-1]
+        body = self.spr.mask[hr:-hr]
         self.surface = []
-        for c in range(PUDDING.width):
+        for c in range(self.spr.width):
             rows = np.nonzero(body[:, c])[0]
             if len(rows):
-                self.surface.append((c, (int(rows[0]) + 1) * k))
-        self.phase = self.rng.uniform(0, 6.283, (self.n, PUDDING.width))
+                self.surface.append((c, (int(rows[0]) + hr) * ke))
+        self.phase = self.rng.uniform(0, 6.283, (self.n, self.spr.width))
         self.sparks = np.zeros((0, 5), np.float32)  # x, y, vx, vy, life
         self.dark = np.zeros((height, width, 3), np.float32)
         self.dark[:, :, 0] = 0.03
@@ -989,7 +1006,7 @@ class Pudding(_Scene):
                 base = self.y0 + top  # flames lick the pudding's surface and rise above it
                 for y in range(base, min(h - k, base + 3 * k)):  # a blue film over the pudding itself
                     lick = min(1.0, 0.8 * blaze * flick * (1 - (y - base) / (3.0 * k)))
-                    for xx in range(x0 + col * k, min(w, x0 + (col + 1) * k)):
+                    for xx in range(x0 + col * self.ke, min(w, x0 + (col + 1) * self.ke)):
                         if xx >= 0:
                             f[y, xx] = f[y, xx] * (1 - 0.6 * lick) + self.BLUE * lick
                 for y in range(base - 1, -1, -1):
@@ -998,11 +1015,11 @@ class Pudding(_Scene):
                         break
                     a = (1.0 - d) ** 0.5
                     colour = self.BLUE * (1 - d) + self.VIOLET * d if d < 0.7 else self.TIP
-                    for xx in range(x0 + col * k, min(w, x0 + (col + 1) * k)):
+                    for xx in range(x0 + col * self.ke, min(w, x0 + (col + 1) * self.ke)):
                         if xx >= 0:
                             f[y, xx] = np.maximum(f[y, xx], colour * a)
             if blaze > 0.9 and self.rng.random() < 6 * dt:  # a spark flies up
-                s = np.array([[x0 + self.rng.uniform(2, PUDDING.width - 2) * k, self.y0 + k,
+                s = np.array([[x0 + self.rng.uniform(2, self.spr.width - 2) * self.ke, self.y0 + k,
                                self.rng.uniform(-2, 2) * k, -self.rng.uniform(5, 9) * k, 1.0]], np.float32)
                 self.sparks = np.vstack([self.sparks, s])
             # the holly stays in front of the flames
