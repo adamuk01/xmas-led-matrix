@@ -70,11 +70,17 @@ class Sprite:
     def _scaled(self, k: int):
         if k == 1:
             return self.rgb, self.mask
-        if k not in self._cache:
-            rgb = np.repeat(np.repeat(self.rgb, k, axis=0), k, axis=1)
-            mask = np.repeat(np.repeat(self.mask, k, axis=0), k, axis=1)
-            self._cache[k] = (rgb, mask)
-        return self._cache[k]
+        k_orig = k
+        if k_orig not in self._cache:
+            rgb, mask = self.rgb, self.mask
+            while k % 2 == 0:  # doubling steps use the smoothing pixel-art scaler
+                rgb, mask = _epx(rgb, mask)
+                k //= 2
+            if k > 1:
+                rgb = np.repeat(np.repeat(rgb, k, axis=0), k, axis=1)
+                mask = np.repeat(np.repeat(mask, k, axis=0), k, axis=1)
+            self._cache[k_orig] = (rgb, mask)
+        return self._cache[k_orig]
 
     def blit(self, frame: np.ndarray, x: int, y: int, scale: int = 1, brightness: float = 1.0) -> None:
         """Draw onto ``frame`` (height, width, 3) with the top-left at (x, y)."""
@@ -87,6 +93,35 @@ class Sprite:
             return
         sub = mask[y0 - y : y1 - y, x0 - x : x1 - x]
         frame[y0:y1, x0:x1][sub] = rgb[y0 - y : y1 - y, x0 - x : x1 - x][sub] * brightness
+
+
+def _epx(rgb: np.ndarray, mask: np.ndarray):
+    """Double a sprite with the EPX / Scale2x rule: corners are rounded where
+    two neighbouring pixels agree, so diagonals look smooth instead of blocky."""
+    h, w = mask.shape
+    # one integer label per distinct colour; -1 is transparent
+    key = (rgb * 255).round().astype(np.int64)
+    lab = (key[..., 0] << 16) | (key[..., 1] << 8) | key[..., 2]
+    lab = np.where(mask, lab, -1)
+    pad = np.pad(lab, 1, mode="constant", constant_values=-1)  # outside the sprite is transparent
+    P = lab
+    A = pad[:-2, 1:-1]  # up
+    B = pad[1:-1, 2:]  # right
+    C = pad[1:-1, :-2]  # left
+    D = pad[2:, 1:-1]  # down
+    out = np.empty((2 * h, 2 * w), np.int64)
+    out[0::2, 0::2] = np.where((C == A) & (C != D) & (A != B), A, P)
+    out[0::2, 1::2] = np.where((A == B) & (A != C) & (B != D), B, P)
+    out[1::2, 0::2] = np.where((D == C) & (D != B) & (C != A), C, P)
+    out[1::2, 1::2] = np.where((B == D) & (B != A) & (D != C), D, P)
+    omask = out >= 0
+    o = np.where(omask, out, 0)
+    orgb = np.stack([(o >> 16) & 255, (o >> 8) & 255, o & 255], axis=-1).astype(np.float32) / 255.0
+    # keep the exact original float colours where a pixel is unchanged
+    base = np.repeat(np.repeat(rgb, 2, axis=0), 2, axis=1)
+    same = np.repeat(np.repeat(lab, 2, axis=0), 2, axis=1) == out
+    orgb = np.where(same[..., None], base, orgb)
+    return orgb * omask[..., None], omask
 
 
 # --- the pictures ---------------------------------------------------------

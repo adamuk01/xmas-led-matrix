@@ -347,7 +347,7 @@ class _Scene(Effect):
 def _fit_phrase(phrases, width, k):
     """The first phrase whose text fits ``width`` columns at scale ``k``, or None."""
     for ph in phrases:
-        bitmap, owner = render_text(ph, scale=k)
+        bitmap, owner = render_text(ph, scale=1, vscale=k)
         if bitmap.shape[1] - k <= width:  # the last column is letter spacing
             return ph, bitmap, owner
     return None
@@ -506,7 +506,7 @@ class SantaWave(_Scene):
         self.phrase = None
         self.bitmap = self.owner = None
         for phrase in ("HO HO HO", "HO HO", "HO"):
-            bitmap, owner = render_text(phrase, scale=k)
+            bitmap, owner = render_text(phrase, scale=1, vscale=k)
             if SANTA[0].width * k + self.gap + bitmap.shape[1] - k <= width:
                 self.phrase, self.bitmap, self.owner = phrase, bitmap, owner
                 break
@@ -1011,7 +1011,7 @@ class Chimney(_Scene):
         avail = width - self.mouth - k
         self.phrases = []
         for ph in self.PHRASES:
-            bitmap, owner = render_text(ph, scale=k)
+            bitmap, owner = render_text(ph, scale=1, vscale=k)
             if bitmap.shape[1] <= avail:
                 self.phrases.append((ph, bitmap, owner))
         self.durations = [len(ph) * self.CHAR_T + self.HOLD for ph, _, _ in self.phrases]
@@ -1626,7 +1626,7 @@ class NaughtyNice(_Scene):
         self.coal_w = self.coal.shape[1]
         self.naughty_text = _fit_phrase(["NAUGHTY!", "NAUGHTY", "BAD!", "!"], width - self.coal_w - 2 * k, k)
         self.error_flash = _fit_phrase(["ERROR!", "ERROR", "ERR", "!"], width, k)
-        self.error_msg = render_text(self.ERROR_MSG, scale=k)[0]
+        self.error_msg = render_text(self.ERROR_MSG, scale=1, vscale=k)[0]
         x = np.arange(width, dtype=np.float32)
         u = np.clip((x - self.margin) / max(1, width - 1 - 2 * self.margin), 0, 1)
         self.band_col = np.where(

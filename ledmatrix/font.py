@@ -80,13 +80,15 @@ assert len(_CHARS) == len(_DATA), "font table out of step with character list"
 _GLYPHS = dict(zip(_CHARS, _DATA))
 
 
-def render_text(text: str, scale: int = 1, spacing: int = 1):
+def render_text(text: str, scale: int = 1, spacing: int = 1, vscale: int | None = None):
     """Render *text* to a boolean bitmap.
 
     Returns ``(bitmap, char_index)``: ``bitmap`` has shape (7*scale, columns)
     and ``char_index[c]`` says which character column ``c`` belongs to, so
-    callers can colour the text per letter.
+    callers can colour the text per letter.  ``vscale`` stretches the glyphs
+    vertically only (default: same as ``scale``), which keeps tall text narrow.
     """
+    vs = scale if vscale is None else vscale
     cols = []
     owner = []
     for i, ch in enumerate(text):
@@ -98,11 +100,13 @@ def render_text(text: str, scale: int = 1, spacing: int = 1):
             cols.append([0] * GLYPH_H)
             owner.append(i)
     if not cols:
-        return np.zeros((GLYPH_H * scale, 0), dtype=bool), np.zeros(0, dtype=int)
+        return np.zeros((GLYPH_H * vs, 0), dtype=bool), np.zeros(0, dtype=int)
     bitmap = np.array(cols, dtype=bool).T
     owner_arr = np.array(owner, dtype=int)
+    if vs > 1:
+        bitmap = np.repeat(bitmap, vs, axis=0)
     if scale > 1:
-        bitmap = np.repeat(np.repeat(bitmap, scale, axis=0), scale, axis=1)
+        bitmap = np.repeat(bitmap, scale, axis=1)
         owner_arr = np.repeat(owner_arr, scale)
     return bitmap, owner_arr
 
