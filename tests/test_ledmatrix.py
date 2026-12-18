@@ -81,6 +81,15 @@ class LayoutTests(unittest.TestCase):
         top = Layout(width=64, height=16, start="bl").physical_index_map()
         self.assertEqual(top[7, 0], 0)  # default order is unchanged: first output = top row
 
+    def test_per_row_start(self):
+        m = Layout(width=64, height=16, start="br,bl").physical_index_map()
+        self.assertEqual(sorted(m.ravel().tolist()), list(range(1024)))
+        same = Layout(width=64, height=16, start="br").physical_index_map()
+        self.assertTrue((m[:8] == same[:8]).all())  # top row is plain br
+        self.assertEqual(m[15, 0], 512)  # bottom row: LED 0 of its chain at the bottom-left
+        with self.assertRaises(ValueError):
+            Layout(width=64, height=16, start="br,bl,tl")
+
     def test_validation(self):
         with self.assertRaises(ValueError):
             Layout(height=15)

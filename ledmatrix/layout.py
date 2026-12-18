@@ -43,8 +43,18 @@ class Layout:
             raise ValueError("height must be a multiple of panel_height")
         if self.wiring not in WIRINGS:
             raise ValueError(f"wiring must be one of {WIRINGS}")
-        if self.start not in STARTS:
-            raise ValueError(f"start must be one of {STARTS}")
+        starts = self.row_starts()
+        for st in starts:
+            if st not in STARTS:
+                raise ValueError(f"start must be one of {STARTS} (or a comma list of them)")
+        if len(starts) not in (1, self.height // self.panel_height):
+            raise ValueError("a comma list for start needs one entry per panel row")
+
+    def row_starts(self) -> list:
+        """The start corner of each panel row, top to bottom ("br,bl" sets them per row)."""
+        parts = [x.strip() for x in str(self.start).split(",")]
+        n = self.height // self.panel_height
+        return parts * n if len(parts) == 1 else parts
 
     @property
     def count(self) -> int:
@@ -53,13 +63,13 @@ class Layout:
     def physical_index_map(self) -> np.ndarray:
         """Return an (height, width) array: the LED number at each (y, x)."""
         w, h, ph = self.width, self.height, self.panel_height
-        base_fx = self.start in ("tr", "br")
-        base_fy = self.start in ("bl", "br")
+        starts = self.row_starts()
         idx = np.zeros((h, w), dtype=np.int64)
         n = h // ph
         for p in range(n):
             row = n - 1 - p if self.bottom_first else p
-            fx, fy = base_fx, base_fy
+            fx = starts[row] in ("tr", "br")
+            fy = starts[row] in ("bl", "br")
             if self.rotate_odd_panels and p % 2 == 1:
                 fx, fy = (not fx), (not fy)
             for ly in range(ph):

@@ -90,7 +90,8 @@ layout is **planned and has not been tested on the hardware yet**.
   then check the orientation with `--effect test` as in the section below.
   If the first output feeds the **bottom** row of panels, add `--bottom-first`.
   If a row's data lead enters at the left end, use `--start bl` instead of
-  `--start br`. If the lower row is mounted upside-down, add `--rotate-odd-panels`.
+  `--start br`. If the two rows differ, give one corner per row, top to bottom,
+  for example `--start br,bl`. If the lower row is mounted upside-down, add `--rotate-odd-panels`.
   Scenes scale by height / 8, so sprites may need redrawing for 16 rows.
 * **Current:** keep WLED's maximum current at about **12000 mA** for four panels.
   The supply could deliver far more, but the thin tracks on the panels cannot.

@@ -43,7 +43,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="send pixels in wiring order (WLED left as a plain 1D strip)")
     g.add_argument("--panel-height", type=int, default=8)
     g.add_argument("--wiring", choices=WIRINGS, default="columns")
-    g.add_argument("--start", choices=STARTS, default="tl", help="corner where LED 0 sits")
+    g.add_argument("--start", default="tl",
+                   help="corner where LED 0 sits: tl, tr, bl or br; for stacked panels a comma list "
+                        "sets each panel row, top to bottom (for example br,bl)")
     g.add_argument("--no-serpentine", action="store_true")
     g.add_argument("--rotate-odd-panels", action="store_true",
                    help="stacked panels only: every second panel is mounted rotated 180 degrees")
