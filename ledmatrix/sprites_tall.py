@@ -289,3 +289,21 @@ PUDDING = [
     ".IIIIIIIIIIIIII.",
 ]
 PUDDING_HOLLY = PUDDING[:2] + ["................"] * 9
+
+
+# Snowflakes for 16-row displays: crisp, thin and delicate.  Each size has two
+# frames (the second is the "turned" version), shown alternately so they sparkle.
+FLAKES = [
+    [  # large, 7x7
+        ["W..W..W", ".W.W.W.", "..LWL..", "WWWWWWW", "..LWL..", ".W.W.W.", "W..W..W"],
+        ["...W...", ".L.W.L.", "..LWL..", "WWWWWWW", "..LWL..", ".L.W.L.", "...W..."],
+    ],
+    [  # medium, 5x5
+        ["W.W.W", ".LWL.", "WWWWW", ".LWL.", "W.W.W"],
+        ["..W..", ".LWL.", "WWWWW", ".LWL.", "..W.."],
+    ],
+    [  # small, 3x3
+        [".L.", "LWL", ".L."],
+        ["L.L", ".W.", "L.L"],
+    ],
+]

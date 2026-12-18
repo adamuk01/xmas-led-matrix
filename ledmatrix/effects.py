@@ -12,7 +12,7 @@ import numpy as np
 
 from .font import render_line, render_mini, render_phrase, render_text
 from .sprites import (
-    Art,
+    Art, Sprite,
     CANE_HEIGHT, CANE_WIDTH, CHIMNEY, FLAKES, PENGUIN_SLIDE, PRESENT_COLOURS, PRESENT_SHAPES, PUDDING,
     PUDDING_HOLLY, REINDEER, REINDEER_NOSE, SANTA, SANTA_LEGS, SANTA_RUN, SLEIGH, bauble, candy_cane, elf, present, skater, snowman,
 )
@@ -335,6 +335,23 @@ class Countdown(Scroller):
             self._day = today
             self.set_text(countdown_text(today))
         return super().render(t, dt)
+
+
+def _splat(f, x, y, colour, amount=1.0):
+    """Draw anti-aliased points: each (x, y) is shared between its four nearest pixels."""
+    h, w = f.shape[:2]
+    x = np.atleast_1d(np.asarray(x, np.float32))
+    y = np.atleast_1d(np.asarray(y, np.float32))
+    amount = np.broadcast_to(np.asarray(amount, np.float32), x.shape)
+    colour = np.broadcast_to(np.asarray(colour, np.float32), x.shape + (3,))
+    x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
+    fx, fy = x - x0, y - y0
+    for dx, dy, wgt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)),
+                        (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+        xx, yy = x0 + dx, y0 + dy
+        ok = (xx >= 0) & (xx < w) & (yy >= 0) & (yy < h)
+        if ok.any():
+            np.maximum.at(f, (yy[ok], xx[ok]), colour[ok] * (wgt * amount)[ok, None])
 
 
 class _Scene(Effect):
@@ -699,6 +716,8 @@ class BigFlakes(_Scene):
         super().__init__(width, height, rng)
         k = self.k
         counts = [max(1, width // (24 * k)), max(2, width // (14 * k)), max(2, width // (10 * k))]
+        if k >= 2:  # finer flakes, so more of them
+            counts = [max(2, width // 16), max(3, width // 9), max(3, width // 7)]
         speeds = [4.0, 3.0, 2.0]
         glow = [1.0, 0.8, 0.6]
         self.sizes = [_H(FLAKES[0][0], k), _H(FLAKES[1][0], k), _H(FLAKES[2][0], k)]
@@ -726,10 +745,11 @@ class BigFlakes(_Scene):
             if fl[2] >= h:  # fell off the bottom: start again above the top
                 fl[2] = -float(self.sizes[kind])
                 fl[1] = float(self.rng.uniform(0, w))
-            x = int(round(fl[1] + 1.5 * k * np.sin(self.clock * 0.9 + fl[4])))
+            x = int(round(fl[1] + (1.5 * k if k < 2 else 3.0) * np.sin(self.clock * 0.9 + fl[4])))
             frames = FLAKES[kind]
             frame = frames[int(self.clock * 1.5 + fl[5]) % len(frames)]
-            frame.blit(f, x - self.sizes[kind] // 2, int(round(fl[2])), k, self.glow[kind])
+            art = Art(frame, k)
+            art.blit(f, x - art.width // 2, int(round(fl[2])), self.glow[kind])
         return np.clip(f, 0, 1)
 
 
@@ -1347,6 +1367,17 @@ class Baubles(_Scene):
         self.sprites = [bauble(*self.SHADES[i % len(self.SHADES)]) for i in range(self.n)]
         self.phase = np.arange(self.n) * 0.9 + self.rng.uniform(0, 0.5, self.n)
         self.glint = [0.0] * self.n
+        if self.k >= 2:  # a longer, thinner row of small baubles on strings of different lengths
+            nb = max(2, width // 9)
+            self.fine = []
+            for i in range(nb):
+                colour, pattern, accent = self.SHADES[i % len(self.SHADES)]
+                if pattern == "plain":
+                    pattern = "dots" if i % 2 else "plain"
+                r = 2.6 + 0.5 * (i % 3)  # 2.6 to 3.6 pixels
+                length = float(2.0 + (i * 5) % 6) * height / 16.0 + 1.0
+                self.fine.append((colour, accent, pattern, r, length, i * 1.1 + float(self.rng.uniform(0, 0.5)),
+                                  (i + 0.5) * width / nb))
         ys, xs = np.mgrid[0:height, 0:width]
         self.xs = xs.astype(np.float32)
         needle = 0.5 + 0.5 * np.sin(xs * 1.1 + ys * 0.8)  # diagonal fir needles
@@ -1357,8 +1388,52 @@ class Baubles(_Scene):
         super().reset()
         self.glint = [0.0] * self.n
 
+    def _render_fine(self, dt):
+        """Taller displays: small round shaded baubles on long strings, swinging like pendulums."""
+        c, h, w = self.clock, self.h, self.w
+        shimmer = 1.0 + 0.12 * np.sin(c * 0.6 + self.xs * 0.25)
+        f = self.blank()
+        f[:, :, 1] = self.bg * shimmer
+        f[:, :, 0] = self.bg * 0.15
+        f[:, :, 2] = self.bg * 0.10
+        n = len(self.fine)
+        ys, xs = np.mgrid[0:h, 0:w]
+        for i, (colour, accent, pattern, r, length, ph, anchor) in enumerate(self.fine):
+            ang = 0.16 * np.sin(c * 1.3 + ph) + 0.05 * np.sin(c * 2.9 + ph * 2)
+            cx = anchor + np.sin(ang) * (length + r)
+            cy = np.cos(ang) * (length + r)
+            # the string, from the top edge to the cap
+            ty = cy - r - 1
+            steps = np.linspace(0, 1, max(2, int(length * 2)))
+            _splat(f, anchor + (cx - anchor) * steps, ty * steps, np.array([0.7, 0.7, 0.65], np.float32), 0.7)
+            # the cap
+            _splat(f, np.array([cx - 0.5, cx + 0.5]), np.array([cy - r, cy - r]), np.array([1.0, 0.75, 0.2], np.float32))
+            # the ball: a lit sphere
+            dx, dy = xs - cx, ys - cy
+            d2 = (dx * dx + dy * dy) / (r * r)
+            inside = d2 <= 1.0
+            nz = np.sqrt(np.clip(1.0 - d2, 0, 1))
+            light = np.clip(0.35 + 0.65 * (-0.5 * dx / r - 0.6 * dy / r + 0.6 * nz), 0, 1.2)
+            col = np.broadcast_to(np.asarray(colour, np.float32), (h, w, 3)).copy()
+            if pattern == "band":
+                band = np.abs(dy) < r * 0.22
+                col[band] = accent
+            elif pattern == "dots":
+                dots = (((dx * 1.3 + dy) % 3.0) < 0.8) & (d2 < 0.8)
+                col[dots] = accent
+            elif pattern == "stripe":
+                col[np.abs(np.sin((dx + dy) * 1.4)) > 0.7] = accent
+            shade = col * light[..., None]
+            spec = np.exp(-(((dx + 0.35 * r) ** 2 + (dy + 0.4 * r) ** 2) / (0.28 * r) ** 2)) * 0.9
+            shade = np.clip(shade + spec[..., None], 0, 1)
+            edge = np.clip((1.0 - d2) * r * 1.6, 0, 1)  # soft anti-aliased rim
+            f = np.where(inside[..., None], f * (1 - edge[..., None]) + shade * edge[..., None], f)
+        return np.clip(f, 0, 1)
+
     def render(self, t, dt):
         self.clock += dt
+        if self.k >= 2:
+            return self._render_fine(dt)
         c, k, h, w = self.clock, self.k, self.h, self.w
         shimmer = 1.0 + 0.12 * np.sin(c * 0.6 + self.xs * 0.25)
         f = self.blank()
@@ -1385,6 +1460,226 @@ class Baubles(_Scene):
             elif self.rng.random() < 0.5 * dt:
                 self.glint[i] = 0.25
         return np.clip(f, 0, 1)
+
+
+class SnowballRoll(_Scene):
+    """A snowball rolls down a hill, picking up snow and growing as it goes, and
+    flattens the little fir trees in its way."""
+
+    name = "snowball"
+    label = "Snowball down the hill"
+    PAUSE = 1.2  # ball waiting at the top
+    END = 1.5  # empty hill before it starts again
+    TREE_L = [  # 9 wide, 11 high
+        "....Y....",
+        "....G....",
+        "...GGG...",
+        "..GGLGG..",
+        "...GGG...",
+        "..GGGGG..",
+        ".GGLGGGG.",
+        "..GGGGG..",
+        ".GGGGGGGG",
+        "....N....",
+        "....N....",
+    ]
+    TREE_S = ["..G..", ".GGG.", "GGGGG", ".GGG.", "..N.."]
+
+    def __init__(self, width, height, rng=None):
+        super().__init__(width, height, rng)
+        s = height / 16.0
+        self.s = s
+        tree = self.TREE_L if height >= 16 else self.TREE_S
+        sp = Sprite(tree, {"G": (0.05, 0.65, 0.15), "L": (0.35, 0.95, 0.45), "N": (0.45, 0.25, 0.08)})
+        self.tree_mask, self.tree_rgb = sp.mask, sp.rgb
+        self.tree_h, self.tree_w = sp.mask.shape
+        self.r0, self.r1 = 1.3 * s + 0.5, 5.2 * s + 0.8
+        self.sparks = _Particles()
+        self.snow = Snow(width, height, rng=self.rng, density=0.02, backdrop=True)
+        x = np.arange(width, dtype=np.float32)
+        top, bottom = 3.2 * s, height - 1.6 * s
+        u = np.clip(x / max(1, width - 1), 0, 1)
+        self.ground = (top + (bottom - top) * (0.35 * u + 0.65 * u * u)).astype(np.float32)  # steepening hill
+        self._new_run()
+
+    def reset(self) -> None:
+        super().reset()
+        self._new_run()
+
+    def _new_run(self):
+        self.t = 0.0
+        w = self.w
+        n = max(2, w // 18)
+        xs = np.linspace(0.38 * w, 0.88 * w, n) + self.rng.uniform(-3, 3, n)
+        self.trees = [{"x": float(x), "fall": None} for x in xs]
+        self.sparks.clear()
+
+    def _ball_x(self, t):
+        # accelerates down the slope
+        return 2.0 + self.s * (3.0 * t + 1.1 * t * t)
+
+    def _radius(self, x):
+        return self.r0 + (self.r1 - self.r0) * np.clip((x - 2.0) / (self.w * 0.95), 0, 1)
+
+    def _draw_tree(self, f, x, base_y, ang):
+        """Draw the tree standing at (x, base_y), tipped over by ``ang`` radians to the right."""
+        th, tw = self.tree_h, self.tree_w
+        reach = int(max(th, tw)) + 2
+        c, sn = np.cos(ang), np.sin(ang)
+        for yy in range(int(base_y) - reach, int(base_y) + 2):
+            for xx in range(int(x) - reach, int(x) + reach + 1):
+                if not (0 <= xx < self.w and 0 <= yy < self.h):
+                    continue
+                dx, dy = xx + 0.5 - x, yy + 0.5 - base_y
+                # rotate back by ang about the base (clockwise tip to the right)
+                sx = dx * c + dy * sn
+                sy = -dx * sn + dy * c
+                col = int(np.floor(sx + tw / 2))
+                row = int(np.floor(sy + th))
+                if 0 <= col < tw and 0 <= row < th and self.tree_mask[row, col]:
+                    f[yy, xx] = self.tree_rgb[row, col]
+
+    def render(self, t, dt):
+        self.clock += dt
+        s, h, w = self.s, self.h, self.w
+        f = self.snow.render(t, dt) * 0.5
+        self.t += dt
+        run_end = self.PAUSE + (-3.0 + np.sqrt(9.0 + 4.4 * (w + 8) / s)) / 2.2
+        if self.t > run_end + self.END:
+            self._new_run()
+        tr = max(0.0, self.t - self.PAUSE)
+        bx = self._ball_x(tr) if self.t >= self.PAUSE else 2.0
+        r = float(self._radius(bx))
+        gi = lambda x: self.ground[int(np.clip(round(x), 0, w - 1))]
+
+        # the hill
+        ys = np.arange(h, dtype=np.float32)[:, None]
+        hill = ys >= self.ground[None, :]
+        shade = 0.85 + 0.15 * np.clip((ys - self.ground[None, :]) / 3.0, 0, 1)
+        f = np.where(hill[..., None], np.array([0.85, 0.92, 1.0], np.float32) * shade[..., None] * 0.95, f)
+
+        # trees, knocked flat as the ball reaches them
+        for tree in self.trees:
+            if tree["fall"] is None and bx + r * 0.6 >= tree["x"] - 1:
+                tree["fall"] = 0.0
+                tree["spray"] = True
+                n = 14
+                self.sparks.add(tree["x"] + self.rng.uniform(-2, 2, n), gi(tree["x"]) - 1,
+                                self.rng.uniform(-6, 14, n) * s, -self.rng.uniform(4, 14, n) * s, SNOW)
+            if tree["fall"] is not None:
+                tree["fall"] = min(1.0, tree["fall"] + dt / 0.55)
+            ang = 0.0 if tree["fall"] is None else (1.0 - (1.0 - tree["fall"]) ** 2) * 1.45
+            self._draw_tree(f, tree["x"], gi(tree["x"]) + 0.5, ang)
+        if self.t < self.PAUSE + 20:
+            pass
+
+        # the ball: a lit sphere with a few lumps that turn as it rolls
+        if bx - r < w:
+            cx = bx
+            cy = gi(bx) - r * 0.92
+            ys2, xs2 = np.mgrid[0:h, 0:w]
+            dx, dy = xs2 - cx, ys2 - cy
+            d2 = (dx * dx + dy * dy) / (r * r)
+            inside = d2 <= 1.0
+            nz = np.sqrt(np.clip(1.0 - d2, 0, 1))
+            light = np.clip(0.55 + 0.5 * (-0.4 * dx / r - 0.5 * dy / r + 0.5 * nz), 0, 1.1)
+            roll = (bx - 2.0) / max(r, 1.0)  # radians turned so far
+            a = np.arctan2(dy, dx) - roll
+            lumps = (np.sin(a * 3 + d2 * 4) > 0.6) & (d2 > 0.05)
+            col = np.array([0.95, 0.98, 1.0], np.float32) * light[..., None]
+            col = np.where(lumps[..., None], col * np.array([0.72, 0.8, 0.98], np.float32), col)
+            edge = np.clip((1.0 - d2) * r * 1.5, 0, 1)[..., None]
+            f = np.where(inside[..., None], f * (1 - edge) + np.clip(col, 0, 1) * edge, f)
+            if tr > 0 and self.rng.random() < 25 * dt:  # snow kicked up behind it
+                self.sparks.add(bx - r * 0.7 + self.rng.uniform(-1, 1), gi(bx - r * 0.7) - 1,
+                                -self.rng.uniform(2, 8) * s, -self.rng.uniform(3, 9) * s, SNOW * 0.8)
+        self.sparks.step_and_draw(f, dt, fade=0.6, gravity=30.0 * s)
+        return np.clip(f, 0, 1).astype(np.float32)
+
+
+class SpinTree(_Scene):
+    """Little 3D fir trees turning on the spot, hung with chasing coloured lights."""
+
+    name = "spintree"
+    label = "Spinning 3D trees"
+    LIGHTS = [np.array(c, np.float32) for c in (
+        (1.0, 0.1, 0.1), (1.0, 0.75, 0.1), (0.2, 0.5, 1.0), (0.1, 1.0, 0.3), (1.0, 0.3, 0.8), (1.0, 1.0, 1.0))]
+
+    def __init__(self, width, height, rng=None):
+        super().__init__(width, height, rng)
+        rr = self.rng
+        self.n = max(1, width // 21)
+        s = height / 16.0
+        self.th = 13.0 * s  # tree height in pixels
+        self.tr = 5.2 * s  # base radius
+        self.snow = Snow(width, height, rng=self.rng, density=0.03, backdrop=True)
+        # foliage: points on stacked, drooping cone tiers; y runs 0 (bottom) to 1 (top)
+        pts = []
+        for tier in range(5):
+            y0, y1 = 0.12 + tier * 0.17, 0.12 + tier * 0.17 + 0.30
+            for _ in range(int(280 * (1.2 - tier * 0.15))):
+                v = rr.uniform(0, 1)
+                y = y0 + (y1 - y0) * v
+                rad = (1.0 - y) * (1.0 - 0.08 * tier) * (0.55 + 0.45 * (1 - v) ** 0.6) * rr.uniform(0.85, 1.0)
+                a = rr.uniform(0, 2 * np.pi)
+                pts.append((np.cos(a) * rad, y, np.sin(a) * rad, rr.uniform(0.7, 1.0)))
+        self.pts = np.array(pts, np.float32)
+        # lights: a spiral garland round the tree
+        lights = []
+        for i in range(18):
+            u = i / 17
+            y = 0.16 + 0.70 * u
+            rad = (1.0 - y) * 1.04
+            lights.append((rad, y, u * 6.2 * 2.0))
+        self.lights = np.array(lights, np.float32)
+        self.spin = [float(rr.uniform(0, 6.28)) for _ in range(self.n)]
+        self.dir = [1 if i % 2 == 0 else -1 for i in range(self.n)]
+        self.offset = [i * 2 for i in range(self.n)]
+
+    def _tree(self, f, cx, base_y, yaw, which):
+        th, tr = self.th, self.tr
+        c, sn = np.cos(yaw), np.sin(yaw)
+        # trunk
+        _splat(f, np.full(6, cx), base_y - np.arange(6) * 0.45, np.array([0.5, 0.28, 0.08], np.float32), 0.9)
+        x = self.pts[:, 0] * c - self.pts[:, 2] * sn
+        z = self.pts[:, 0] * sn + self.pts[:, 2] * c  # +z is towards the viewer
+        px = cx + x * tr
+        py = base_y - 1.0 - self.pts[:, 1] * th
+        shade = (0.5 + 0.5 * (z * 0.5 + 0.5)) * self.pts[:, 3]
+        order = np.argsort(z)
+        base = np.array([0.04, 0.55, 0.12], np.float32)
+        tip = np.array([0.25, 0.85, 0.35], np.float32)
+        mix = np.clip((self.pts[:, 1] - 0.1) / 0.9, 0, 1)[:, None]
+        col = base * (1 - mix) + tip * mix
+        _splat(f, px[order], py[order], col[order], np.clip(shade[order] * 1.5, 0, 1))
+        # lights, with the far side dimmer
+        r, y, a = self.lights[:, 0], self.lights[:, 1], self.lights[:, 2]
+        lx = np.cos(a + yaw) * r
+        lz = np.sin(a + yaw) * r
+        lpx = cx + lx * tr
+        lpy = base_y - 1.0 - y * th
+        for i in np.argsort(lz):
+            phase = (self.clock * 3.0 + i * 0.7 + which) % 6.0
+            lit = 1.0 if phase < 3.0 else 0.25  # chasing on and off
+            depth = 0.45 + 0.55 * (lz[i] * 0.5 + 0.5)
+            colour = self.LIGHTS[(i + which) % len(self.LIGHTS)]
+            a = float(np.clip(lit * depth * 1.4, 0, 1))
+            _splat(f, np.round(lpx[i]) + 0.0, np.round(lpy[i]) + 0.0, colour, a)  # crisp, saturated bulbs
+        # the star on top
+        tw = 0.7 + 0.3 * np.sin(self.clock * 7 + which)
+        _splat(f, np.array([cx, cx, cx - 1, cx + 1]), base_y - 1.0 - th + np.array([-0.5, 0.5, 0.0, 0.0]) - 0.8,
+               np.array([1.0, 0.85, 0.2], np.float32), tw)
+
+    def render(self, t, dt):
+        self.clock += dt
+        h, w = self.h, self.w
+        f = self.snow.render(t, dt) * 0.5
+        f[h - 1 :, :] = np.array([0.5, 0.58, 0.8], np.float32) * 0.6  # snowy ground
+        for i in range(self.n):
+            cx = (i + 0.5) * w / self.n
+            yaw = self.spin[i] + self.dir[i] * self.clock * (0.9 + 0.15 * (i % 3))
+            self._tree(f, cx, h - 1.5, yaw, self.offset[i])
+        return np.clip(f, 0, 1).astype(np.float32)
 
 
 class Eyes(_Scene):
@@ -1896,5 +2191,5 @@ class TestPattern(Effect):
 
 
 EFFECTS = [
-    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, NaughtyNice, Countdown, Rainbow, TestPattern,
+    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, SnowballRoll, SpinTree, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, NaughtyNice, Countdown, Rainbow, TestPattern,
 ]

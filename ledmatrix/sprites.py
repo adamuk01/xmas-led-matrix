@@ -553,3 +553,7 @@ PENGUIN_SLIDE.tall = Sprite(_T.PENGUIN_SLIDE)
 CHIMNEY.tall = Sprite(_T.CHIMNEY)
 for _small, _rows in zip(SANTA_LEGS, _T.SANTA_LEGS):
     _small.tall = Sprite(_rows)
+
+for _kind, _tall in zip(FLAKES, _T.FLAKES):
+    for _i, _small in enumerate(_kind):
+        _small.tall = Sprite(_tall[_i % len(_tall)])

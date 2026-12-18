@@ -69,7 +69,8 @@ and those flags. Run one copy per display, each with its own `--wled` address.
 **How the pictures adapt.** The scenes pick their artwork from the display height:
 
 * **8 rows:** the original small sprites and the 5x7 capitals font.
-* **16 rows or more:** hand-drawn taller sprites (`ledmatrix/sprites_tall.py`) and a
+* **16 rows or more:** thin crisp snowflakes, small shaded baubles hanging on long
+  swinging strings, hand-drawn taller sprites (`ledmatrix/sprites_tall.py`) and a
   taller mixed-case font (`ledmatrix/font_tall.py`, so lowercase and accents such as
   "Joyeux Noel" work). "Santa says hello" scrolls "Ho ho ho" past Santa, since it
   does not fit beside him.
@@ -177,6 +178,8 @@ stop it calling WLED's JSON API.
 | `text` | scrolling message in red, green, gold and white (`--text "..."`) |
 | `twinkle` | random fairy-light sparkles |
 | `candy` | a row of striped candy canes (red and white, every third peppermint green) hopping in a wave, glinting and now and then twirling round |
+| `snowball` | a snowball rolls down a hill, growing as it picks up snow, and flattens little fir trees on the way (works on 8 rows, best on 16) |
+| `spintree` | small 3D fir trees turning on the spot with a spiral of chasing coloured lights and a twinkling star |
 | `eyes` | a pair of big googly eyes, like the LED eyes on the back of a lorry, one per panel: they glance about, blink, wink, roll, go cross-eyed, get sleepy, cross or startled, and follow a snowflake as it drifts down between them |
 | `meter` | a naughty-or-nice meter across both panels, red NAUGHTY at one end and green NICE at the other. It scans whoever walks past, the needle jitters and swings while it decides, creeps towards NICE, wobbles, then lands: NICE! with sparkles, NAUGHTY! with a lump of coal, or now and then SYSTEM ERROR: TOO NAUGHTY |
 | `countdown` | "N SLEEPS TO CHRISTMAS", worked out from today's date |
