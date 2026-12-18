@@ -593,17 +593,14 @@ class DDPTests(unittest.TestCase):
         out.close()
         rx.close()
 
-    def test_sequence_wraps(self):
+    def test_sequence_number_is_zero(self):
+        # DDP sequence 0 means "not used", so WLED's out-of-sequence filter cannot drop frames
         rx, port = self.listen()
         out = DDPOutput("127.0.0.1", Layout(), port=port, json_control=False)
-        seen = []
-        for _ in range(17):
+        for _ in range(5):
             out.send(np.zeros((8, 64, 3), np.uint8))
-            seen.append(rx.recvfrom(2048)[0][1])
-            rx.recvfrom(2048)
-        self.assertEqual(seen[:3], [1, 2, 3])
-        self.assertEqual(seen[14], 15)
-        self.assertEqual(seen[15], 1)
+            self.assertEqual(rx.recvfrom(2048)[0][1], 0)
+            self.assertEqual(rx.recvfrom(2048)[0][1], 0)
         out.close()
         rx.close()
 
