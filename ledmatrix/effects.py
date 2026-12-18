@@ -333,9 +333,11 @@ class _Scene(Effect):
     sprites are drawn for an 8-row display).
     """
 
+    SCALE = None  # force the picture scale (--scale); None = height // 8
+
     def __init__(self, width, height, rng=None):
         super().__init__(width, height, rng)
-        self.k = max(1, height // 8)
+        self.k = self.SCALE or max(1, height // 8)
         self.clock = 0.0
 
     def reset(self) -> None:

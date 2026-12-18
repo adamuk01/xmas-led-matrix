@@ -51,6 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="stacked panels only: every second panel is mounted rotated 180 degrees")
     g.add_argument("--bottom-first", action="store_true",
                    help="stacked panels only: the first LEDs (first output) feed the bottom row of panels")
+    g.add_argument("--scale", type=int, default=None,
+                   help="size of the sprites in scenes (default: height / 8; use 1 for small, full-width scenes)")
     g.add_argument("--no-wled-control", action="store_true",
                    help="don't call WLED's JSON API for power on/off")
 
@@ -67,6 +69,10 @@ def main(argv=None) -> int:
         format="%(asctime)s %(levelname)s %(message)s",
         datefmt="%H:%M:%S",
     )
+    if args.scale:
+        from . import effects
+
+        effects._Scene.SCALE = args.scale
     try:
         layout = Layout(
             width=args.width,

@@ -53,6 +53,10 @@ Phase 2 (four panels, 64 x 16, two outputs, 1024 LEDs) uses:
 python -m ledmatrix --wled 192.168.1.157 --width 64 --height 16 --panel-height 8 --physical --start bl,br --brightness 0.4
 ```
 
+The scenes were drawn for 8 rows and are enlarged on taller displays, so on 64 x 16
+they are twice the size and only half of each scene fits. Add `--scale 1` to draw them
+at their original size so the whole scene shows.
+
 Set WLED's maximum current to about 12000 mA for four panels (the default
 850 mA makes streamed frames look blank), and make sure its 2D configuration is
 a plain strip.
