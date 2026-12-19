@@ -603,6 +603,47 @@ def paper_hat(colour) -> Sprite:
     ], pal, tall=tall)
 
 
+# --- New Year ----------------------------------------------------------------
+
+# A bottle of fizz lying on its side, neck to the right, with a gold foil neck
+# and a label.  The cork is a separate sprite so it can fly off.
+_BOTTLE_PAL = {
+    "V": (0.02, 0.42, 0.12),  # bottle green
+    "H": (0.30, 0.78, 0.42),  # the shine along the top of the glass
+}
+BOTTLE = Sprite([
+    "VVVVVVVVVV.......",
+    "HHHHHHHHHHVV.....",
+    "VVWWWWVVVVVVVYYYY",
+    "VVWYYWVVVVVVVYYYY",
+    "VVVVVVVVVVVV.....",
+    "VVVVVVVVVV.......",
+], _BOTTLE_PAL, tall=Sprite([  # 34 x 12 for 16-row displays
+    "VVVVVVVVVVVVVVVVVVV...............",
+    "HHHHHHHHHHHHHHHHHHHVV.............",
+    "VVVVVVVVVVVVVVVVVVVVVV............",
+    "VVVWWWWWWWVVVVVVVVVVVVVV..........",
+    "VVVWYYYYYWVVVVVVVVVVVVVVVVVYYYYYYY",
+    "VVVWYDDDYWVVVVVVVVVVVVVVVVVYYYYYYY",
+    "VVVWYDDDYWVVVVVVVVVVVVVVVVVYYYYYYY",
+    "VVVWYYYYYWVVVVVVVVVVVVVVVVVYYYYYYY",
+    "VVVWWWWWWWVVVVVVVVVVVVVV..........",
+    "VVVVVVVVVVVVVVVVVVVVVV............",
+    "VVVVVVVVVVVVVVVVVVVVV.............",
+    "VVVVVVVVVVVVVVVVVVV...............",
+], _BOTTLE_PAL))
+BOTTLE_NECK_ROW = 2  # (at scale 1) the top row of the neck, where the cork sits
+CORK = Sprite([
+    "NN",
+    "NN",
+], tall=Sprite([
+    "NNNN",
+    "ANNA",
+    "NNNN",
+    "ANNA",
+]))
+
+
 # --- attach the hand-drawn tall versions ------------------------------------
 
 
