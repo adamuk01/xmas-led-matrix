@@ -502,6 +502,34 @@ class SceneTests(unittest.TestCase):
         for _ in range(30 * 14):
             narrow.render(0.0, 1 / 30)
 
+    def test_cracker_bangs_pops_and_changes_colour(self):
+        for w, h in ((64, 8), (64, 16)):
+            e = self.effect("cracker", w, h)
+            dt = 1 / 30
+            first = e.paper.copy()
+            frames = [e.render(i * dt, dt) for i in range(int(e.cycle / dt))]
+            tug = frames[int(e.TUG / dt) - 3]
+            bang = frames[int(e.TUG / dt) + 1]
+            self.assertGreater(bang.sum(), tug.sum() * 1.3)  # a flash
+            self.assertEqual(len(e.items), 3)  # a hat and two presents
+            hat = next(it for it in e.items if it[6])
+            from ledmatrix.sprites import Art
+            self.assertEqual(round(hat[2]), h - Art(hat[0], e.k).height)  # landed on the floor
+            lo, hi = e._room()
+            for sp, x, y, _, _, k, _ in e.items:
+                self.assertGreaterEqual(x, lo)
+                self.assertLessEqual(x + Art(sp, k).width, hi)
+            colours = {tuple(first)}
+            for _ in range(5):  # step into the middle of each following cycle
+                e.render(0, dt)
+                for _ in range(int(e.cycle / dt)):
+                    e.render(0, dt)
+                self.assertNotEqual(tuple(e.paper), tuple(first))  # never the same twice running
+                self.assertGreater(np.abs(e.hat_colour - e.paper).sum(), 0.69)
+                first = e.paper.copy()
+                colours.add(tuple(first))
+            self.assertGreaterEqual(len(colours), 3)
+
     def test_elves_wrap_off_screen(self):
         e = self.effect("elves")
         self.assertGreaterEqual(e.period, e.w + e.elf_w)

@@ -185,6 +185,7 @@ stop it calling WLED's JSON API.
 | `fireplace` | a flickering fire with a mantelpiece of swaying stockings, a lit tree on one side and a snowy window on the other (drawn for 16 rows) |
 | `eyes` | a pair of big googly eyes, like the LED eyes on the back of a lorry, one per panel: they glance about, blink, wink, roll, go cross-eyed, get sleepy, cross or startled, and follow a snowflake as it drifts down between them |
 | `meter` | a naughty-or-nice meter across both panels, red NAUGHTY at one end and green NICE at the other. It scans whoever walks past, the needle jitters and swings while it decides, creeps towards NICE, wobbles, then lands: NICE! with sparkles, NAUGHTY! with a lump of coal, or now and then SYSTEM ERROR: TOO NAUGHTY |
+| `cracker` | a Christmas cracker is tugged from both ends, strains and shakes, then goes BANG! in a flash and a burst of confetti. The halves fly apart, a paper hat shoots up and flutters down, and two presents tumble out. Every cracker is a new colour, with a hat in a different colour again |
 | `countdown` | "N SLEEPS TO CHRISTMAS", worked out from today's date |
 | `rainbow` | colour test |
 | `test` | orientation test pattern |

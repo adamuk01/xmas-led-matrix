@@ -14,7 +14,8 @@ from .font import render_line, render_mini, render_phrase, render_text
 from .sprites import (
     Art, Sprite,
     CANE_HEIGHT, CANE_WIDTH, CHIMNEY, FLAKES, PENGUIN_SLIDE, PRESENT_COLOURS, PRESENT_SHAPES, PUDDING,
-    PUDDING_HOLLY, REINDEER, REINDEER_NOSE, SANTA, SANTA_LEGS, SANTA_RUN, SLEIGH, bauble, candy_cane, elf, present, skater, snowman,
+    PUDDING_HOLLY, REINDEER, REINDEER_NOSE, SANTA, SANTA_LEGS, SANTA_RUN, SLEIGH, bauble, candy_cane, cracker, elf, paper_hat,
+    present, skater, snowman,
 )
 
 RED = np.array([1.0, 0.08, 0.05], np.float32)
@@ -2557,6 +2558,210 @@ class NaughtyNice(_Scene):
         return np.clip(f, 0, 1).astype(np.float32)
 
 
+class Cracker(_Scene):
+    """A Christmas cracker gets tugged from both ends, wobbles, and goes BANG!
+    The halves fly apart in a burst of confetti, a paper hat shoots up and
+    flutters down, and a couple of presents tumble out.  Every cracker is a
+    new colour, with a hat in a different colour again."""
+
+    name = "cracker"
+    label = "Christmas cracker"
+    COLOURS = [  # (paper, ribbon)
+        ((1.00, 0.05, 0.05), (1.00, 0.75, 0.15)),  # red + gold
+        ((0.05, 0.85, 0.15), (1.00, 0.75, 0.15)),  # green + gold
+        ((0.15, 0.35, 1.00), (0.95, 0.95, 0.95)),  # blue + silver
+        ((0.70, 0.10, 0.90), (1.00, 0.75, 0.15)),  # purple + gold
+        ((1.00, 0.75, 0.15), (1.00, 0.05, 0.05)),  # gold + red
+        ((1.00, 0.30, 0.60), (0.95, 0.95, 0.95)),  # pink + white
+        ((0.70, 0.75, 0.85), (1.00, 0.05, 0.05)),  # silver + red
+        ((0.00, 0.75, 0.70), (1.00, 0.75, 0.15)),  # teal + gold
+    ]
+    HATS = [
+        (1.00, 0.10, 0.10), (0.10, 0.90, 0.20), (0.20, 0.45, 1.00), (1.00, 0.85, 0.10),
+        (1.00, 0.35, 0.70), (0.75, 0.25, 1.00), (1.00, 0.45, 0.05),
+    ]
+    CONFETTI = np.array([GOLD, RED, GREEN, WHITE, BLUE, (1.0, 0.35, 0.7), (0.75, 0.25, 1.0)], np.float32)
+    PRESENTS = ["small", "box", "tin", "bag"]
+    # seconds: tugging, then the bang and everything settling, then fading out
+    TUG, SHOW, FADE = 2.4, 6.0, 0.6
+    BANG_TEXT = 0.5  # how long "BANG!" stays up before the contents pop out
+
+    def __init__(self, width, height, rng=None):
+        super().__init__(width, height, rng)
+        # the cracker is 32 columns at scale 1: drop the scale until it fits
+        self.kc = self.k
+        while self.kc > 1 and 32 * self.kc > width:
+            self.kc -= 1
+        self.last = -1
+        self.bg = np.zeros((height, width, 3), np.float32)
+        self.bg[:, :, 0] = 0.03
+        self.bg[:, :, 2] = 0.03
+        self.bang = _fit_phrase(["BANG!", "BANG"], width, self.k)
+        self.confetti = _Particles()
+        self._new_cracker()
+
+    @property
+    def cycle(self):
+        return self.TUG + self.SHOW + self.FADE
+
+    def reset(self) -> None:
+        super().reset()
+        self._new_cracker()
+
+    def _new_cracker(self):
+        """Pick colours for the next cracker (never the same as the last) and set it up."""
+        n = len(self.COLOURS)
+        i = int(self.rng.integers(0, n - 1)) if self.last >= 0 else int(self.rng.integers(0, n))
+        if self.last >= 0 and i >= self.last:
+            i += 1  # skip the previous colour
+        self.last = i
+        paper, ribbon = self.COLOURS[i]
+        self.paper = np.array(paper, np.float32)
+        self.left, self.right = cracker(paper, ribbon)
+        hats = [c for c in self.HATS if np.abs(np.array(c) - self.paper).sum() > 0.7]
+        self.hat_colour = np.array(hats[int(self.rng.integers(0, len(hats)))], np.float32)
+        self.hat = paper_hat(self.hat_colour)
+        picks = self.rng.choice(len(self.PRESENTS), 2, replace=False)
+        cols = self.rng.choice(len(PRESENT_COLOURS), 2, replace=False)
+        self.gifts = [present(self.PRESENTS[p], *PRESENT_COLOURS[c]) for p, c in zip(picks, cols)]
+        self.items = []  # [sprite, x, y, vx, vy, scale, is_hat]
+        self.popped = False
+        self.burst = False
+        self.hop_timer = 0.0
+        self.confetti.clear()
+        self.number = int(self.clock // self.cycle)
+
+    # -- layout -------------------------------------------------------------
+
+    def _geometry(self):
+        """Where the cracker sits: (x of left half, y, half width, height)."""
+        kc = self.kc
+        half_w, ch = self.left.width * kc, self.left.height * kc
+        x0 = (self.w - 2 * half_w) // 2
+        y0 = max(0, (self.h - ch) // 2)
+        return x0, y0, half_w, ch
+
+    def _apart(self):
+        """How far each half travels once it is pulled open."""
+        x0, _, half_w, _ = self._geometry()
+        visible = max(4 * self.kc, min(half_w, (self.w - 40 * self.kc) // 2))
+        return x0 + half_w - visible
+
+    def _room(self):
+        """The floor between the two flown-apart halves: (left x, right x)."""
+        x0, _, half_w, _ = self._geometry()
+        d = self._apart()
+        return max(0, x0 + half_w - d), min(self.w, x0 + half_w + d)
+
+    # -- the action ---------------------------------------------------------
+
+    def _pop(self):
+        """Launch the hat and the presents out of the middle of the cracker."""
+        k = self.k
+        x0, y0, half_w, ch = self._geometry()
+        cx, cy = x0 + half_w, y0 + ch / 2
+        hat = Art(self.hat, k)
+        self.items.append([self.hat, cx - hat.width / 2, cy - hat.height / 2, 0.0, -24.0 * k, k, True])
+        for g, side in zip(self.gifts, (-1, 1)):
+            a = Art(g, k)
+            vx = side * self.rng.uniform(7, 12) * k
+            vy = -self.rng.uniform(12, 17) * k
+            self.items.append([g, cx - a.width / 2, cy - a.height / 2, vx, vy, k, False])
+        # the hat is drawn last so it lands in front
+        self.items.sort(key=lambda it: it[6])
+        self.popped = True
+
+    def _burst(self, cx, cy):
+        k = self.k
+        n = 70 * k
+        ang = self.rng.uniform(0, 2 * np.pi, n)
+        speed = self.rng.uniform(6, 22, n) * k
+        cols = self.CONFETTI[self.rng.integers(0, len(self.CONFETTI), n)]
+        for a, s, c in zip(ang, speed, cols):
+            self.confetti.add(cx, cy, np.cos(a) * s * 1.4, np.sin(a) * s - 6 * k, c)
+        self.burst = True
+
+    def _step_items(self, dt, settled):
+        g = 45.0 * self.k
+        lo, hi = self._room()
+        for it in self.items:
+            sp, x, y, vx, vy, k, is_hat = it
+            a = Art(sp, k)
+            floor = self.h - a.height
+            # the hat flutters: it falls more slowly than the presents
+            vy += (g * (0.45 if is_hat and vy > 0 else 1.0)) * dt
+            x += vx * dt
+            y += vy * dt
+            if y >= floor:
+                y = floor
+                vy = -0.35 * vy if vy > 6 * self.k else 0.0
+                vx *= 0.6
+            if x < lo:
+                x, vx = lo, abs(vx) * 0.5
+            if x > hi - a.width:
+                x, vx = hi - a.width, -abs(vx) * 0.5
+            if is_hat:
+                # the hat glides to the middle and does a little hop now and then
+                vx += ((lo + hi) / 2 - a.width / 2 - x) * 2.0 * dt if y >= floor else 0.0
+                if settled and y >= floor and vy == 0.0:
+                    self.hop_timer -= dt
+                    if self.hop_timer <= 0:
+                        vy = -9.0 * self.k
+                        self.hop_timer = 1.4
+            it[1:5] = x, y, vx, vy
+
+    def render(self, t, dt):
+        self.clock += dt
+        if int(self.clock // self.cycle) != self.number:
+            self._new_cracker()
+        k, kc, h, w = self.k, self.kc, self.h, self.w
+        local = self.clock % self.cycle
+        f = self.bg.copy()
+        x0, y0, half_w, ch = self._geometry()
+        cx, cy = x0 + half_w, y0 + ch / 2
+        if local < self.TUG:
+            # tugged from both ends: it strains, shakes harder, then gives
+            strain = local / self.TUG
+            shake = int(self.rng.integers(-1, 2)) * kc if strain > 0.55 and self.rng.random() < strain else 0
+            pull = kc if strain > 0.3 and int(local * (4 + 10 * strain)) % 2 else 0
+            jy = int(self.rng.integers(-1, 2)) if strain > 0.8 and self.rng.random() < 0.5 else 0
+            self.left.blit(f, x0 - pull + shake, y0 + jy, kc)
+            self.right.blit(f, x0 + half_w + pull + shake, y0 + jy, kc)
+        else:
+            since = local - self.TUG
+            if not self.burst:
+                self._burst(cx, cy)
+            # the halves fly apart and come to rest at the edges
+            u = min(1.0, since / 0.35)
+            d = int(round(self._apart() * (1 - (1 - u) ** 3)))
+            jolt = int(round(kc * 2 * max(0.0, 1 - since / 0.2)))  # a recoil as they snap
+            self.left.blit(f, x0 - d, y0 - jolt, kc)
+            self.right.blit(f, x0 + half_w + d, y0 - jolt, kc)
+            if since >= self.BANG_TEXT and not self.popped:
+                self._pop()
+            self._step_items(dt, settled=since > 2.5)
+            for sp, x, y, _, _, kk, _ in self.items:
+                Art(sp, kk).blit(f, int(round(x)), int(round(y)))
+            # a flash from the middle of the cracker
+            flash = max(0.0, 1 - since / 0.25)
+            if flash > 0:
+                yy, xx = np.mgrid[0:h, 0:w]
+                glow = np.exp(-np.hypot(xx - cx, (yy - cy) * 2) / (10.0 * k)) * flash
+                f += np.array([1.0, 0.85, 0.55], np.float32) * glow[..., None].astype(np.float32)
+            if since < self.BANG_TEXT and self.bang is not None:
+                bh, bw = self.bang[1].shape
+                colour = WHITE if int(since * 16) % 2 else GOLD
+                _draw_text(f, self.bang, (w - bw + k) // 2, (h - bh) // 2, colour)
+            # a little confetti keeps drifting down while the hat is admired
+            if since > 1.5 and local < self.TUG + self.SHOW and self.rng.random() < 3 * dt:
+                c = self.CONFETTI[self.rng.integers(0, len(self.CONFETTI))]
+                self.confetti.add(self.rng.uniform(0, w), -0.5, self.rng.uniform(-2, 2) * k, 4.0 * k, c)
+        self.confetti.step_and_draw(f, dt, fade=1.6, gravity=12.0 * k)
+        if local > self.TUG + self.SHOW:  # fade out before the next cracker
+            f *= max(0.0, 1 - (local - self.TUG - self.SHOW) / self.FADE)
+        return np.clip(f, 0, 1)
+
+
 class TestPattern(Effect):
     """Corner markers plus a scanning pixel: use it to check orientation.
 
@@ -2579,5 +2784,5 @@ class TestPattern(Effect):
 
 
 EFFECTS = [
-    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, SnowballRoll, SpinTree, SpinStar, Village, Fireplace, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, NaughtyNice, Countdown, Rainbow, TestPattern,
+    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, SnowballRoll, SpinTree, SpinStar, Village, Fireplace, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, NaughtyNice, Cracker, Countdown, Rainbow, TestPattern,
 ]
