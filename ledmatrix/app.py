@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import logging
 import signal
 import threading
@@ -12,7 +13,7 @@ import numpy as np
 from .control import Controller
 from .layout import STARTS, WIRINGS, Layout
 from .outputs import DDPOutput
-from .show import Show
+from .show import THEMES, Show
 from .sim import FrameHub, SimOutput, SimServer
 
 log = logging.getLogger("ledmatrix")
@@ -21,7 +22,7 @@ log = logging.getLogger("ledmatrix")
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="ledmatrix",
-        description="Christmas LED matrix: browser simulator and DDP streaming to WLED.",
+        description="Christmas and New Year LED matrix: browser simulator and DDP streaming to WLED.",
     )
     p.add_argument("--wled", metavar="IP", help="stream frames to this WLED controller (DDP)")
     p.add_argument("--no-sim", action="store_true", help="don't start the web simulator/control page")
@@ -32,6 +33,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--gamma", type=float, default=2.2, help="gamma applied to WLED output (1.0 = off)")
     p.add_argument("--effect", help="run just this effect instead of the playlist")
     p.add_argument("--text", help="message for the scrolling text effect")
+    p.add_argument("--theme", choices=THEMES, default="auto",
+                   help="playlist: christmas, newyear, or auto (default: New Year from 27 December "
+                        "to 1 January, Christmas the rest of the time)")
+    p.add_argument("--pretend-time", metavar="'YYYY-MM-DD HH:MM:SS'",
+                   help="run the clock-driven scenes as if it were this time, to try the midnight "
+                        "countdown early, e.g. '2026-12-31 23:59:30'")
     p.add_argument("--list", action="store_true", help="list effects and exit")
     p.add_argument("--seed", type=int, help="random seed (repeatable animations)")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -69,6 +76,13 @@ def main(argv=None) -> int:
         format="%(asctime)s %(levelname)s %(message)s",
         datefmt="%H:%M:%S",
     )
+    if args.pretend_time:
+        from . import effects
+
+        try:
+            effects.set_pretend_time(datetime.datetime.fromisoformat(args.pretend_time))
+        except ValueError:
+            build_parser().error("--pretend-time wants a date and time like '2026-12-31 23:59:30'")
     if args.scale:
         from . import effects
 
@@ -84,7 +98,7 @@ def main(argv=None) -> int:
             rotate_odd_panels=args.rotate_odd_panels,
             bottom_first=args.bottom_first,
         )
-        show = Show(layout.width, layout.height, start=args.effect, text=args.text, seed=args.seed)
+        show = Show(layout.width, layout.height, start=args.effect, text=args.text, seed=args.seed, theme=args.theme)
     except ValueError as exc:
         build_parser().error(str(exc))
 

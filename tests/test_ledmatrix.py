@@ -12,7 +12,9 @@ from ledmatrix.effects import EFFECTS, _phase, countdown_text
 from ledmatrix.font import _CHARS, _DATA, render_text
 from ledmatrix.layout import Layout
 from ledmatrix.outputs import DDPOutput
-from ledmatrix.show import Show
+from ledmatrix import effects
+from ledmatrix.effects import NEW_YEAR_GREETINGS, NEW_YEAR_GREETINGS_TALL
+from ledmatrix.show import NEW_YEAR_PLAYLIST, Show, theme_for
 from ledmatrix.effects import GREETINGS
 from ledmatrix.font import _CHARS
 from ledmatrix.sprites import (
@@ -692,6 +694,161 @@ class ServerTests(unittest.TestCase):
         raw = base64.b64decode(line[6:].strip())
         self.assertEqual(raw, bytes([7]) * (8 * 64 * 3))
         conn.close()
+
+
+class NewYearTests(unittest.TestCase):
+    """The New Year scenes and playlist.  They run off the (pretend) clock."""
+
+    def tearDown(self):
+        effects.set_pretend_time(None)
+
+    def pretend(self, *when):
+        effects.set_pretend_time(datetime.datetime(*when))
+
+    def effect(self, name, w=64, h=8):
+        cls = next(c for c in EFFECTS if c.name == name)
+        return cls(w, h, rng=np.random.default_rng(4))
+
+    def run_for(self, e, seconds, start=None):
+        """Render ``seconds`` of frames, moving the pretend clock along with them."""
+        f, t = None, 0.0
+        while t < seconds:
+            if start is not None:
+                effects.set_pretend_time(start + datetime.timedelta(seconds=t))
+            f = e.render(t, 1 / 30)
+            t += 1 / 30
+        return f
+
+    def test_season_and_theme(self):
+        self.assertFalse(effects.is_new_year_season(datetime.date(2026, 12, 26)))  # Boxing Day
+        self.assertTrue(effects.is_new_year_season(datetime.date(2026, 12, 27)))
+        self.assertTrue(effects.is_new_year_season(datetime.date(2027, 1, 1)))
+        self.assertFalse(effects.is_new_year_season(datetime.date(2027, 1, 2)))
+        self.assertEqual(theme_for(datetime.date(2026, 12, 20)), "christmas")
+        self.assertEqual(theme_for(datetime.date(2026, 12, 31)), "newyear")
+
+    def test_years_and_midnight_window(self):
+        self.assertEqual(effects.new_year_years(datetime.datetime(2026, 12, 31, 23, 0)), (2026, 2027))
+        self.assertEqual(effects.new_year_years(datetime.datetime(2027, 1, 1, 0, 5)), (2026, 2027))
+        win = effects.midnight_window
+        self.assertFalse(win(datetime.datetime(2026, 12, 31, 23, 57)))
+        self.assertTrue(win(datetime.datetime(2026, 12, 31, 23, 58, 30)))
+        self.assertTrue(win(datetime.datetime(2027, 1, 1, 0, 10)))
+        self.assertFalse(win(datetime.datetime(2027, 1, 1, 0, 20)))
+        self.assertFalse(win(datetime.datetime(2027, 6, 1, 12, 0)))
+
+    def test_auto_theme_follows_the_date(self):
+        self.pretend(2026, 12, 20, 18, 0)
+        s = Show(64, 8, seed=1)
+        self.assertEqual(s.playing, "christmas")
+        self.assertEqual(s.effects["text"].text, "MERRY CHRISTMAS")
+        self.pretend(2026, 12, 28, 18, 0)
+        s = Show(64, 8, seed=1)
+        self.assertEqual(s.playing, "newyear")
+        self.assertEqual(s.current, NEW_YEAR_PLAYLIST[0][0])
+        self.assertEqual(s.effects["text"].text, "HAPPY NEW YEAR")
+        self.assertEqual(Show(64, 8, seed=1, text="HI ADAM", theme="newyear").effects["text"].text, "HI ADAM")
+        with self.assertRaises(ValueError):
+            Show(64, 8, theme="easter")
+
+    def test_auto_theme_switches_when_the_playlist_comes_round(self):
+        self.pretend(2026, 12, 26, 23, 59, 59)
+        s = Show(64, 8, seed=1, playlist=None)
+        self.assertEqual(s.playing, "christmas")
+        s.playlist = [(s.playlist[0][0], 0.5)]  # a one-item playlist, so it comes round quickly
+        self.pretend(2026, 12, 27, 0, 0, 5)
+        for _ in range(30):
+            s.render(0.0, 1 / 30)
+        self.assertEqual(s.playing, "newyear")
+
+    def test_countdown_takes_over_at_midnight(self):
+        start = datetime.datetime(2026, 12, 31, 23, 58, 50)
+        effects.set_pretend_time(start)
+        s = Show(64, 8, seed=1, theme="newyear")
+        self.assertNotEqual(s.current, "nycountdown")
+        t = 0.0
+        for _ in range(30 * 20):
+            effects.set_pretend_time(start + datetime.timedelta(seconds=t))
+            s.render(t, 1 / 30)
+            t += 1 / 30
+        self.assertEqual(s.current, "nycountdown")
+        # a Christmas playlist is left alone
+        effects.set_pretend_time(start + datetime.timedelta(seconds=30))
+        c = Show(64, 8, seed=1, theme="christmas")
+        for _ in range(60):
+            c.render(0.0, 1 / 30)
+        self.assertNotEqual(c.current, "nycountdown")
+
+    def test_countdown_modes(self):
+        e = self.effect("nycountdown")
+        self.pretend(2026, 12, 29, 12, 0)
+        e.render(0.0, 1 / 30)
+        self.assertEqual(e.scroll[0], "3 SLEEPS TO 2027")
+        self.pretend(2026, 12, 30, 12, 0)
+        e.render(0.0, 1 / 30)
+        self.assertEqual(e.scroll[0], "2 SLEEPS TO 2027")
+        # the clock on New Year's Eve: something lit in the middle, nothing scrolling
+        self.pretend(2026, 12, 31, 21, 30, 0)
+        f = e.render(0.0, 1 / 30)
+        self.assertGreater(float(f[:, 20:44].max()), 0.9)
+        # the last ten seconds throw out a ring of sparks every second
+        f = self.run_for(e, 3.0, datetime.datetime(2026, 12, 31, 23, 59, 54))
+        self.assertGreater(len(e.sparks.p), 0)
+        # after midnight: fireworks and HAPPY NEW YEAR 2027
+        f = self.run_for(e, 4.0, datetime.datetime(2026, 12, 31, 23, 59, 59))
+        self.assertTrue(e._celebrating)
+        self.assertEqual(e.scroll[0], "HAPPY NEW YEAR 2027")
+        self.assertGreater(float(f.max()), 0.5)
+
+    def test_fireworks_burst(self):
+        e = self.effect("fireworks")
+        lit = 0
+        t = 0.0
+        for _ in range(30 * 6):
+            f = e.render(t, 1 / 30)
+            t += 1 / 30
+            lit = max(lit, int((f.max(axis=2) > 0.5).sum()))
+        self.assertGreater(lit, 15)  # proper bursts, not just a rocket
+        self.assertGreater(len(e.p), 0)
+
+    def test_rollover_rolls_the_year(self):
+        self.pretend(2026, 12, 31, 20, 0)
+        e = self.effect("rollover")
+        self.assertEqual((e.old, e.new), ("2026", "2027"))
+        self.pretend(2029, 12, 31, 20, 0)
+        e.reset()
+        self.assertEqual((e.old, e.new), ("2029", "2030"))  # two digits roll at once
+        for _ in range(int((e.HOLD + e.ROLL + 0.2) * 30)):
+            e.render(0.0, 1 / 30)
+        self.assertTrue(e.burst)
+
+    def test_champagne_pops_and_fits(self):
+        for w, h in ((64, 8), (64, 16)):
+            e = self.effect("champagne", w, h)
+            self.assertIsNotNone(e.cheers, (w, h))
+            self.assertLessEqual(e.bx + e.bw, e._text_x(e.cheers))  # text clear of the bottle
+            for _ in range(int((e.SHAKE + 0.5) * 30)):
+                e.render(0.0, 1 / 30)
+            self.assertIsNotNone(e.cork)
+            self.assertGreater(e.cork[0], e.mouth[0])  # the cork has flown
+
+    def test_new_year_greetings_have_tall_glyphs(self):
+        from ledmatrix import font_tall
+
+        for g in NEW_YEAR_GREETINGS:
+            self.assertTrue(set(g) <= set(_CHARS), g)
+            tall = NEW_YEAR_GREETINGS_TALL.get(g, g)
+            missing = {ch for ch in tall if ch != " " and ch not in font_tall.GLYPHS}
+            self.assertFalse(missing, tall)
+
+    def test_controller_theme(self):
+        c = Controller(Show(64, 8, seed=1, theme="christmas"), Layout())
+        c.apply({"theme": "newyear"})
+        self.assertEqual(c.state()["theme"], "newyear")
+        self.assertEqual(c.state()["playing"], "newyear")
+        self.assertEqual(c.show.current, NEW_YEAR_PLAYLIST[0][0])
+        with self.assertRaises(ValueError):
+            c.apply({"theme": "easter"})
 
 
 if __name__ == "__main__":

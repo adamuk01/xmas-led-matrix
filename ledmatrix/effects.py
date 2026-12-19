@@ -1,4 +1,4 @@
-"""Christmas effects.
+"""Christmas (and New Year) effects.
 
 Every effect renders a float32 frame of shape (height, width, 3) with values
 0..1.  Colours are "display-referred" (what you'd see on a screen); the DDP
@@ -10,9 +10,10 @@ import datetime as _dt
 
 import numpy as np
 
-from .font import render_line, render_mini, render_phrase, render_text
+from .font import render_line, render_mini, render_phrase, render_tall, render_text
 from .sprites import (
     Art, Sprite,
+    BOTTLE, BOTTLE_NECK_ROW, CORK,
     CANE_HEIGHT, CANE_WIDTH, CHIMNEY, FLAKES, PENGUIN_SLIDE, PRESENT_COLOURS, PRESENT_SHAPES, PUDDING,
     PUDDING_HOLLY, REINDEER, REINDEER_NOSE, SANTA, SANTA_LEGS, SANTA_RUN, SLEIGH, bauble, candy_cane, cracker, elf, paper_hat,
     present, skater, snowman,
@@ -332,9 +333,11 @@ class Greetings(Scroller):
     name = "greetings"
     label = "Merry Christmas in many languages"
     COLOURS = [RED, GREEN, GOLD, WHITE, BLUE]
+    PHRASES = GREETINGS
+    PHRASES_TALL = GREETINGS_TALL
 
     def __init__(self, width, height, rng=None, speed=20.0, scale=None):
-        super().__init__(width, height, rng, text=GREETINGS[0], speed=speed, scale=scale)
+        super().__init__(width, height, rng, text=self.PHRASES[0], speed=speed, scale=scale)
         self.reset()
 
     def reset(self) -> None:
@@ -342,12 +345,12 @@ class Greetings(Scroller):
         self.items = []  # [x, bitmap, colour]
 
     def _greeting(self, i):
-        g = GREETINGS[i]
-        return GREETINGS_TALL.get(g, g) if self.h >= 16 else g
+        g = self.PHRASES[i]
+        return self.PHRASES_TALL.get(g, g) if self.h >= 16 else g
 
     def _enqueue(self):
         i = self.next
-        self.next = (self.next + 1) % len(GREETINGS)
+        self.next = (self.next + 1) % len(self.PHRASES)
         bitmap, _ = render_line(self._greeting(i) + "    ", self.h, self.scale)
         if self.items:
             last = self.items[-1]
@@ -2762,6 +2765,570 @@ class Cracker(_Scene):
         return np.clip(f, 0, 1)
 
 
+# ---------------------------------------------------------------------------
+# New Year
+# ---------------------------------------------------------------------------
+
+_CLOCK_OFFSET = _dt.timedelta(0)
+
+MIDNIGHT_LEAD = _dt.timedelta(minutes=2)  # the countdown takes over the playlist this long before midnight
+CELEBRATE = _dt.timedelta(minutes=15)  # ...and keeps the display this long after it
+
+
+def set_pretend_time(when: _dt.datetime | None) -> None:
+    """Make the clock-driven scenes act as if it were ``when`` now (None = the real time).
+
+    The pretend clock keeps ticking from there, so pretending it is 23:59:30 on
+    New Year's Eve shows the last half minute of the countdown and the midnight
+    celebration."""
+    global _CLOCK_OFFSET
+    _CLOCK_OFFSET = _dt.timedelta(0) if when is None else when - _dt.datetime.now()
+
+
+def now() -> _dt.datetime:
+    """Local time, as the New Year scenes see it (see ``set_pretend_time``)."""
+    return _dt.datetime.now() + _CLOCK_OFFSET
+
+
+def new_year_years(when: _dt.datetime | None = None) -> tuple:
+    """(old year, new year): in December the year about to start, otherwise the one just begun."""
+    when = when or now()
+    return (when.year, when.year + 1) if when.month == 12 else (when.year - 1, when.year)
+
+
+def is_new_year_season(day: _dt.date) -> bool:
+    """27 December (the day after Boxing Day) to New Year's Day, inclusive."""
+    return (day.month == 12 and day.day >= 27) or (day.month == 1 and day.day == 1)
+
+
+def midnight_window(when: _dt.datetime | None = None) -> bool:
+    """True from MIDNIGHT_LEAD before midnight on New Year's Eve until CELEBRATE after it."""
+    when = when or now()
+    ahead = _dt.datetime(when.year + 1, 1, 1) - when
+    since = when - _dt.datetime(when.year, 1, 1)
+    return ahead <= MIDNIGHT_LEAD or since < CELEBRATE
+
+
+def _trim(bitmap, owner):
+    """Drop the blank spacing columns at the right-hand end of a rendered line."""
+    used = np.nonzero(bitmap.any(axis=0))[0]
+    if not len(used):
+        return bitmap, owner
+    return bitmap[:, : used[-1] + 1], owner[: used[-1] + 1]
+
+
+def _fit_bitmap(text, width, height):
+    """The biggest rendering of ``text`` that fits: the 5x7 font scaled up (bold,
+    blocky digits), then the tall font, then the plain 5x7 font."""
+    tries = [render_text(text, scale=s) for s in range(height // 7, 1, -1)]
+    if height >= 16:
+        tries.append(render_tall(text))
+    tries.append(render_text(text))
+    for bitmap, owner in tries:
+        bitmap, owner = _trim(bitmap, owner)
+        if bitmap.shape[1] <= width and bitmap.shape[0] <= height:
+            return bitmap, owner
+    return _trim(*tries[-1])
+
+
+def _blit_bitmap(f, bitmap, x, y, colour, rows=None):
+    """Light the set pixels of ``bitmap`` at (x, y) in ``colour``: one (r, g, b),
+    or one per bitmap column.  ``rows`` = (top, bottom) clips it vertically."""
+    h, w = f.shape[:2]
+    ys, xs = np.nonzero(bitmap)
+    yy, xx = ys + int(y), xs + int(x)
+    top, bottom = rows if rows is not None else (0, h)
+    ok = (yy >= max(0, top)) & (yy < min(h, bottom)) & (xx >= 0) & (xx < w)
+    colour = np.asarray(colour, np.float32)
+    f[yy[ok], xx[ok]] = colour[xs[ok]] if colour.ndim == 2 else colour
+
+
+class Fireworks(Effect):
+    """Rockets whoosh up and burst into peonies, rings, two-colour shells, golden
+    willows and crackling stars, with a big salvo every so often."""
+
+    name = "fireworks"
+    label = "Fireworks"
+    COLOURS = np.array([
+        (1.0, 0.10, 0.08), (1.0, 0.72, 0.15), (0.10, 1.0, 0.25), (0.20, 0.45, 1.0), (0.75, 0.25, 1.0),
+        (1.0, 0.35, 0.70), (0.10, 0.90, 1.0), (1.0, 0.45, 0.05), (1.0, 1.0, 1.0),
+    ], np.float32)
+    WILLOW = np.array([1.0, 0.62, 0.20], np.float32)
+    KINDS = ("peony", "peony", "ring", "double", "willow", "crackle")
+    WIDE = 1.7  # the display is long and low, so the bursts are stretched sideways
+
+    def __init__(self, width, height, rng=None, rate=1.2, sky=True):
+        super().__init__(width, height, rng)
+        self.k = max(1, height // 8)
+        self.rate = rate  # rockets per second, on top of the salvos
+        self.sky = sky
+        self.g = 9.0 * self.k  # gravity on the rockets, pixels per second squared
+        self.reset()
+
+    def reset(self) -> None:
+        self.glow = self.blank()  # fades a little every frame, which draws the trails
+        self.rockets = []  # [x, y, vx, vy, colour index]
+        self.p = np.zeros((0, 8), np.float32)  # sparks: x, y, vx, vy, life, fade, drag, gravity
+        self.col = np.zeros((0, 3), np.float32)
+        self.crackle = np.zeros(0, bool)
+        self.flash = 0.0
+        self.quiet = 0.0  # seconds with nothing in the sky
+        self.clock = 0.0
+        self.queue = []  # clock times of rockets still to launch in a salvo
+        self.next_salvo = float(self.rng.uniform(8, 14))
+        self.launch()  # something to look at straight away
+
+    def launch(self):
+        h, w = self.h, self.w
+        x = float(self.rng.uniform(0.08, 0.92) * w)
+        top = float(self.rng.uniform(0.12, 0.45) * h)  # where it bursts
+        vy = -float(np.sqrt(2 * self.g * (h - top)))
+        vx = float(self.rng.uniform(-1.5, 1.5)) * self.k
+        self.rockets.append([x, float(h), vx, vy, int(self.rng.integers(0, len(self.COLOURS)))])
+
+    def salvo(self, n, spread=1.2):
+        """Queue ``n`` rockets to go up over the next ``spread`` seconds."""
+        self.queue = sorted(self.queue + list(self.clock + self.rng.uniform(0, spread, n)))
+
+    def _add(self, x, y, vx, vy, col, fade, drag, gravity, crackle=False):
+        n = len(vx)
+        new = np.empty((n, 8), np.float32)
+        new[:, 0], new[:, 1], new[:, 2], new[:, 3], new[:, 4] = x, y, vx, vy, 1.0
+        new[:, 5] = fade * self.rng.uniform(0.75, 1.25, n)
+        new[:, 6], new[:, 7] = drag, gravity
+        self.p = np.vstack([self.p, new])
+        self.col = np.vstack([self.col, np.broadcast_to(np.asarray(col, np.float32), (n, 3))])
+        self.crackle = np.concatenate([self.crackle, np.full(n, crackle)])
+
+    def burst(self, x, y, ci):
+        k = self.k
+        kind = self.KINDS[int(self.rng.integers(0, len(self.KINDS)))]
+        colour = self.COLOURS[ci]
+        speed = 12.0 * k
+        n = 40 * k
+        if kind == "ring":
+            a = np.linspace(0, 2 * np.pi, n, endpoint=False) + self.rng.uniform(0, 1)
+            s = np.full(n, 0.9 * speed)
+        else:
+            a = self.rng.uniform(0, 2 * np.pi, n)
+            s = speed * np.sqrt(self.rng.uniform(0.05, 1.0, n))
+        vx, vy = np.cos(a) * s * self.WIDE, np.sin(a) * s
+        if kind == "willow":
+            self._add(x, y, vx * 0.8, vy * 0.8, self.WILLOW, fade=2.4, drag=1.2, gravity=4.0 * k)
+        elif kind == "crackle":
+            self._add(x, y, vx, vy, (1.0, 0.9, 0.6), fade=1.4, drag=1.6, gravity=3.0 * k, crackle=True)
+        elif kind == "double":
+            # an outer shell in one colour and a smaller inner one in another
+            m = len(self.COLOURS)
+            other = self.COLOURS[(ci + 1 + int(self.rng.integers(0, m - 1))) % m]
+            half = n // 2
+            self._add(x, y, vx[:half], vy[:half], colour, fade=1.6, drag=1.5, gravity=3.0 * k)
+            self._add(x, y, vx[half:] * 0.55, vy[half:] * 0.55, other, fade=1.6, drag=1.5, gravity=3.0 * k)
+        else:
+            self._add(x, y, vx, vy, colour, fade=1.6, drag=1.5, gravity=3.0 * k)
+        self.flash = max(self.flash, 0.10)
+
+    def render(self, t, dt):
+        self.clock += dt
+        for _ in range(self.rng.poisson(self.rate * dt)):
+            self.launch()
+        # never leave the sky empty for long
+        self.quiet = 0.0 if (self.rockets or len(self.p)) else self.quiet + dt
+        if self.quiet > 0.8:
+            self.launch()
+        if self.clock >= self.next_salvo:
+            self.salvo(int(self.rng.integers(4, 7)))
+            self.next_salvo = self.clock + float(self.rng.uniform(12, 20))
+        while self.queue and self.queue[0] <= self.clock:
+            self.queue.pop(0)
+            self.launch()
+
+        self.glow *= np.float32(np.exp(-dt * 5.0))
+        flying = []
+        for r in self.rockets:
+            r[0] += r[2] * dt
+            r[1] += r[3] * dt
+            r[3] += self.g * dt
+            if r[3] >= -0.5 * self.k:  # at the top of its climb
+                self.burst(r[0], r[1], r[4])
+            else:
+                flying.append(r)
+                _splat(self.glow, r[0], r[1], (1.0, 0.8, 0.45), 0.9)
+        self.rockets = flying
+
+        if len(self.p):
+            p = self.p
+            p[:, 2:4] *= 1.0 - np.minimum(p[:, 6:7] * dt, 0.9)  # air drag
+            p[:, 3] += p[:, 7] * dt
+            p[:, 0] += p[:, 2] * dt
+            p[:, 1] += p[:, 3] * dt
+            p[:, 4] -= dt / p[:, 5]
+            keep = (p[:, 4] > 0) & (p[:, 1] < self.h + 1) & (p[:, 0] > -2) & (p[:, 0] < self.w + 2)
+            self.p, self.col, self.crackle = p[keep], self.col[keep], self.crackle[keep]
+            life = self.p[:, 4]
+            amount = np.minimum(1.0, 1.6 * life ** 1.2)  # the anti-aliasing spreads each spark thin
+            hot = np.clip((life - 0.85) / 0.15, 0, 1)[:, None]  # fresh sparks start white-hot
+            col = self.col * (1 - hot) + hot
+            crackling = self.crackle & (life < 0.6)
+            if crackling.any():
+                amount = np.where(crackling, (self.rng.random(len(life)) < 0.35).astype(np.float32), amount)
+            _splat(self.glow, self.p[:, 0], self.p[:, 1], col, amount)
+
+        f = self.glow.copy()
+        if self.sky:
+            f[:, :, 2] += 0.025 + 0.03 * np.linspace(0, 1, self.h, dtype=np.float32)[:, None]
+            f[:, :, 0] += 0.006
+        if self.flash > 0:
+            f += np.float32(self.flash) * np.array([1.0, 0.9, 0.7], np.float32)
+            self.flash = max(0.0, self.flash - dt * 0.8)
+        return np.clip(f, 0, 1).astype(np.float32)
+
+
+class NewYearCountdown(_Scene):
+    """Counts down to midnight on New Year's Eve, then celebrates.
+
+    Days before, it scrolls "3 SLEEPS TO 2027".  On New Year's Eve it is a clock
+    counting down the hours, minutes and seconds; the last minute is a big
+    number, and the last ten seconds pulse with a ring of sparks.  At midnight
+    the sky fills with fireworks and HAPPY NEW YEAR scrolls past, all New
+    Year's Day.  In the playlist it takes over the display two minutes before
+    midnight and keeps it for a quarter of an hour after (see ``Show``)."""
+
+    name = "nycountdown"
+    label = "Countdown to midnight"
+    CLOCK_COLOUR = np.array([1.0, 0.78, 0.30], np.float32)
+
+    def __init__(self, width, height, rng=None):
+        super().__init__(width, height, rng)
+        self.fireworks = Fireworks(width, height, rng=self.rng, rate=1.8)
+        self.twinkle = Twinkle(width, height, rng=self.rng, density=0.05)
+        self.sparks = _Particles()
+        self.scroll = None  # (text, bitmap, owner)
+        self.scroll_x = float(width)
+        self._second = None
+        self._celebrating = False
+
+    def reset(self) -> None:
+        super().reset()
+        self.fireworks.reset()
+        self.sparks.clear()
+        self.scroll_x = float(self.w)
+        self._second = None
+        self._celebrating = False
+
+    def _scroll(self, f, text, dt, colours):
+        """Scroll ``text`` across the middle, one colour per word."""
+        if self.scroll is None or self.scroll[0] != text:
+            bitmap, owner = render_line(text + "    ", self.h, 1)
+            words = np.cumsum([c == " " for c in text + "    "])
+            self.scroll = (text, bitmap, words[owner])
+        _, bitmap, word = self.scroll
+        self.scroll_x -= 18.0 * dt
+        if self.scroll_x < -bitmap.shape[1]:
+            self.scroll_x = float(self.w)
+        cols = np.asarray(colours, np.float32)[word % len(colours)]
+        _blit_bitmap(f, bitmap, int(round(self.scroll_x)), (self.h - bitmap.shape[0]) // 2, cols)
+
+    def _centred(self, f, text, colour, dim_colons=False):
+        bitmap, owner = _fit_bitmap(text, self.w, self.h)
+        colour = np.asarray(colour, np.float32)
+        cols = np.broadcast_to(colour, (bitmap.shape[1], 3)).copy()
+        if dim_colons:
+            cols[np.array([text[i] == ":" for i in owner], bool)] *= 0.25
+        x = (self.w - bitmap.shape[1]) // 2
+        y = (self.h - bitmap.shape[0]) // 2
+        _blit_bitmap(f, bitmap, x, y, cols)
+        return x + bitmap.shape[1] / 2, y + bitmap.shape[0] / 2
+
+    def render(self, t, dt):
+        self.clock += dt
+        n = now()
+        midnight = _dt.datetime(n.year + 1, 1, 1)
+        if n.month == 1 and n.day == 1:
+            return self._celebrate(t, dt, n.year)
+        self._celebrating = False
+        left = (midnight - n).total_seconds()
+        secs = int(np.ceil(left))
+        frac = secs - left  # 0 at the start of each second, up to 1 at its end
+        f = self.twinkle.render(t, dt) * 0.25
+        if secs <= 60:
+            # the last minute: one big number, pulsing on every second
+            hue = (secs * 0.13) % 1.0
+            colour = hsv_to_rgb(hue, 0.55 if secs > 10 else 0.85, 1.0)
+            level = 1.0 - (0.6 if secs <= 10 else 0.3) * frac
+            cx, cy = self._centred(f, str(secs), colour * level)
+            if secs <= 10 and secs != self._second:
+                self._ring(cx, cy, colour)
+            self._second = secs
+        elif left < 24 * 3600:
+            h_, rem = divmod(secs, 3600)
+            m_, s_ = divmod(rem, 60)
+            text = f"{h_}:{m_:02d}:{s_:02d}" if h_ else f"{m_}:{s_:02d}"
+            self._centred(f, text, self.CLOCK_COLOUR, dim_colons=frac > 0.5)
+        else:
+            days = (midnight.date() - n.date()).days
+            sleeps = "1 SLEEP" if days == 1 else f"{days} SLEEPS"
+            self._scroll(f, f"{sleeps} TO {midnight.year}", dt, [self.CLOCK_COLOUR, WHITE, self.CLOCK_COLOUR, GOLD])
+        self.sparks.step_and_draw(f, dt, fade=0.7, gravity=4.0 * self.k)
+        return np.clip(f, 0, 1)
+
+    def _ring(self, cx, cy, colour):
+        n = 28 * self.k
+        a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+        s = 16.0 * self.k
+        for ang in a:
+            self.sparks.add(cx, cy, np.cos(ang) * s * 1.8, np.sin(ang) * s, colour)
+
+    def _celebrate(self, t, dt, year):
+        if not self._celebrating:
+            self._celebrating = True
+            self.scroll_x = float(self.w)
+            self.fireworks.salvo(8, spread=1.5)  # midnight!
+        f = self.fireworks.render(t, dt) * 0.85
+        colours = [GOLD, WHITE, np.array([1.0, 0.35, 0.7], np.float32), hsv_to_rgb(t * 0.3, 0.7, 1.0)]
+        self._scroll(f, f"HAPPY NEW YEAR {year}", dt, colours)
+        return np.clip(f, 0, 1)
+
+
+class Rollover(_Scene):
+    """The year ticks over like a mileometer: 2026 rolls up to 2027, then the new
+    year flashes in rainbow colours in a burst of sparks."""
+
+    name = "rollover"
+    label = "New year rollover"
+    HOLD, ROLL, CHEER, FADE = 1.8, 0.9, 4.5, 0.6
+
+    def __init__(self, width, height, rng=None):
+        super().__init__(width, height, rng)
+        self.sparks = _Particles()
+        self.twinkle = Twinkle(width, height, rng=self.rng, density=0.04)
+        s = max(1, height // 7)
+        while s > 1 and 4 * 6 * s - s > width:
+            s -= 1
+        self.s = s
+        self.gh = 7 * s
+        self.pitch = 6 * s
+        self.x0 = (width - (4 * self.pitch - s)) // 2
+        self.y0 = (height - self.gh) // 2
+        self.glyphs = {d: render_text(d, scale=s)[0][:, : 5 * s] for d in "0123456789"}
+        self._setup()
+
+    @property
+    def cycle(self):
+        return self.HOLD + self.ROLL + self.CHEER + self.FADE
+
+    def reset(self) -> None:
+        super().reset()
+        self._setup()
+
+    def _setup(self):
+        old, new = new_year_years()
+        self.old, self.new = f"{old % 10000:04d}", f"{new % 10000:04d}"
+        self.burst = False
+        self.sparks.clear()
+        self.number = int(self.clock // self.cycle)
+
+    def render(self, t, dt):
+        self.clock += dt
+        if int(self.clock // self.cycle) != self.number:
+            self._setup()
+        local = self.clock % self.cycle
+        f = self.twinkle.render(t, dt) * 0.25
+        u = float(np.clip((local - self.HOLD) / self.ROLL, 0, 1))
+        u = u * u * (3 - 2 * u)  # ease in and out
+        done = local >= self.HOLD + self.ROLL
+        step = self.gh + self.s  # the old and new digits sit one above the other on the drum
+        window = (self.y0, self.y0 + self.gh)
+        for i, (a, b) in enumerate(zip(self.old, self.new)):
+            x = self.x0 + i * self.pitch
+            colour = hsv_to_rgb(local * 0.4 + i * 0.25, 0.75, 1.0) if done else WHITE * 0.85
+            if a == b or u <= 0:
+                _blit_bitmap(f, self.glyphs[a], x, self.y0, colour)
+            elif u >= 1:
+                _blit_bitmap(f, self.glyphs[b], x, self.y0, colour)
+            else:
+                _blit_bitmap(f, self.glyphs[a], x, self.y0 - int(round(u * step)), colour, rows=window)
+                _blit_bitmap(f, self.glyphs[b], x, self.y0 + int(round((1 - u) * step)), colour, rows=window)
+        if done and not self.burst:
+            self.burst = True
+            k = self.k
+            for i, (a, b) in enumerate(zip(self.old, self.new)):
+                if a == b:
+                    continue
+                cx, cy = self.x0 + i * self.pitch + 2.5 * self.s, self.y0 + self.gh / 2
+                n = 40 * k
+                ang = self.rng.uniform(0, 2 * np.pi, n)
+                sp = self.rng.uniform(6, 20, n) * k
+                cols = Fireworks.COLOURS[self.rng.integers(0, len(Fireworks.COLOURS), n)]
+                for an, s_, c in zip(ang, sp, cols):
+                    self.sparks.add(cx, cy, np.cos(an) * s_ * 1.6, np.sin(an) * s_ - 4 * k, c)
+        if done:
+            flash = max(0.0, 1 - (local - self.HOLD - self.ROLL) / 0.3)
+            f += np.float32(0.25 * flash) * np.array([1.0, 0.9, 0.7], np.float32)
+        self.sparks.step_and_draw(f, dt, fade=1.3, gravity=10.0 * self.k)
+        if local > self.cycle - self.FADE:
+            f *= max(0.0, (self.cycle - local) / self.FADE)
+        return np.clip(f, 0, 1)
+
+
+class Champagne(_Scene):
+    """A bottle of fizz is shaken until the cork goes POP! and flies off, foam
+    sprays out, bubbles rise and CHEERS! comes up beside it."""
+
+    name = "champagne"
+    label = "Champagne"
+    SHAKE, SPRAY, CHEERS, FADE = 1.8, 1.4, 4.2, 0.6
+    FOAM = np.array([(1.0, 1.0, 0.95), (1.0, 0.92, 0.6), (1.0, 0.85, 0.45)], np.float32)
+    BUBBLE = np.array([0.75, 0.65, 0.32], np.float32)
+
+    def __init__(self, width, height, rng=None):
+        super().__init__(width, height, rng)
+        k = self.k
+        # the text uses the scene's own font size; the bottle shrinks until CHEERS! fits beside it
+        for kb in range(k, 0, -1):
+            bw = _W(BOTTLE, kb)
+            bx = min(k, max(0, width - bw))
+            room = width - (bx + bw) - 1
+            self.cheers = _fit_phrase(["CHEERS!", "CHEERS"], room, k)
+            if self.cheers is not None:
+                break
+        self.kb = kb
+        self.bw, self.bh = bw, _H(BOTTLE, kb)
+        self.bx = bx
+        self.by = max(0, (height - self.bh) // 2)
+        self.mouth = (self.bx + self.bw, self.by + BOTTLE_NECK_ROW * kb)
+        self.pop = _fit_phrase(["POP!", "POP"], room, k)
+        self.bg = self.blank()
+        self.bg[:, :, 0] = 0.025
+        self.bg[:, :, 1] = 0.012
+        self.bg[:, :, 2] = 0.03
+        self.foam = _Particles()
+        self.bubbles = _Particles()
+        self._new_round()
+
+    @property
+    def cycle(self):
+        return self.SHAKE + self.SPRAY + self.CHEERS + self.FADE
+
+    def reset(self) -> None:
+        super().reset()
+        self._new_round()
+
+    def _new_round(self):
+        self.cork = None  # [x, y, vx, vy] once it has popped
+        self.foam.clear()
+        self.bubbles.clear()
+        self.number = int(self.clock // self.cycle)
+
+    def _text_x(self, text):
+        if text is None:
+            return 0
+        room_x = self.mouth[0] + 1
+        return room_x + max(0, self.w - room_x - text[1].shape[1] + self.k) // 2
+
+    def render(self, t, dt):
+        self.clock += dt
+        if int(self.clock // self.cycle) != self.number:
+            self._new_round()
+        k, h, w = self.k, self.h, self.w
+        local = self.clock % self.cycle
+        f = self.bg.copy()
+        mx, my = self.mouth
+        if local < self.SHAKE:
+            # shaken harder and harder
+            s = local / self.SHAKE
+            dx = int(self.rng.integers(-1, 2)) * k if self.rng.random() < s else 0
+            dy = int(self.rng.integers(-1, 2)) if s > 0.6 and self.rng.random() < s * 0.5 else 0
+            _B(BOTTLE, f, self.bx + dx, self.by + dy, self.kb)
+            _B(CORK, f, mx + dx, my + dy, self.kb)
+            if s > 0.6 and self.rng.random() < 6 * dt:  # a little fizz leaks out round the cork
+                self.foam.add(mx + 2 * k, my + k, self.rng.uniform(2, 6) * k, self.rng.uniform(-3, 1) * k, self.FOAM[0])
+        else:
+            since = local - self.SHAKE
+            if self.cork is None:
+                self.cork = [float(mx), float(my), 42.0 * k, -7.0 * k]
+            c = self.cork
+            c[0] += c[2] * dt
+            c[1] += c[3] * dt
+            c[3] += 20.0 * k * dt
+            recoil = -k if since < 0.15 else 0
+            if since > 0.3 and self.rng.random() < 12 * k * dt:
+                bx = self.rng.uniform(min(mx, w - 1), w)
+                self.bubbles.add(bx, h - 0.5, self.rng.uniform(-0.6, 0.6), -self.rng.uniform(2.5, 5.5) * k, self.BUBBLE)
+            self.bubbles.step_and_draw(f, dt, fade=2.5)
+            if since < 0.6:
+                colour = WHITE if int(since * 14) % 2 else GOLD
+                _draw_text(f, self.pop, self._text_x(self.pop), (h - _phrase_h(self.pop)) // 2, colour)
+            elif since > self.SPRAY * 0.7:
+                fade_in = min(1.0, (since - self.SPRAY * 0.7) / 0.4)
+                glint = 0.85 + 0.15 * np.sin(self.clock * 5)
+                _draw_text(f, self.cheers, self._text_x(self.cheers), (h - _phrase_h(self.cheers)) // 2,
+                           GOLD * fade_in * glint)
+            _B(BOTTLE, f, self.bx + recoil, self.by, self.kb)
+            _B(CORK, f, int(round(c[0])), int(round(c[1])), self.kb)
+            if since < self.SPRAY:
+                strength = 1.0 - since / self.SPRAY
+                for _ in range(self.rng.poisson(110 * k * strength * dt + 0.5 * strength)):
+                    col = self.FOAM[int(self.rng.integers(0, len(self.FOAM)))]
+                    self.foam.add(mx + recoil, my + self.rng.uniform(0, 2 * k), self.rng.uniform(16, 42) * k,
+                                  self.rng.uniform(-9, 3) * k, col)
+            if since < 0.12:  # the flash of the pop
+                f += np.float32(0.15) * np.array([1.0, 0.95, 0.8], np.float32)
+        self.foam.step_and_draw(f, dt, fade=0.9, gravity=26.0 * k)
+        if local > self.cycle - self.FADE:
+            f *= max(0.0, (self.cycle - local) / self.FADE)
+        return np.clip(f, 0, 1)
+
+
+def _phrase_h(text):
+    return 0 if text is None else text[1].shape[0]
+
+
+NEW_YEAR_GREETINGS = [
+    "HAPPY NEW YEAR",
+    "BONNE ANNEE",
+    "FELIZ ANO NUEVO",
+    "FROHES NEUES JAHR",
+    "ATHBHLIAIN FAOI MHAISE",
+    "BUON ANNO",
+    "BLWYDDYN NEWYDD DDA",
+    "GOTT NYTT AR",
+    "GELUKKIG NIEUWJAAR",
+    "FELIZ ANO NOVO",
+    "HYVAA UUTTA VUOTTA",
+    "SZCZESLIWEGO NOWEGO ROKU",
+    "BLIADHNA MHATH UR",
+    "HAUOLI MAKAHIKI HOU",
+    "AKEMASHITE OMEDETO",
+]
+# proper spellings for the 16-row font (the 5x7 font has no accents)
+NEW_YEAR_GREETINGS_TALL = {
+    "BONNE ANNEE": "Bonne année",
+    "FELIZ ANO NUEVO": "Feliz Año Nuevo",
+    "ATHBHLIAIN FAOI MHAISE": "Athbhliain faoi mhaise",
+    "GOTT NYTT AR": "Gott nytt år",
+    "HYVAA UUTTA VUOTTA": "Hyvää uutta vuotta",
+    "SZCZESLIWEGO NOWEGO ROKU": "Szczęśliwego Nowego Roku",
+    "BLIADHNA MHATH UR": "Bliadhna Mhath Ùr",
+    "AKEMASHITE OMEDETO": "Akemashite omedeto",
+}
+
+
+class NewYearGreetings(Greetings):
+    """Happy New Year in many languages, over a sprinkle of glitter."""
+
+    name = "nygreetings"
+    label = "Happy New Year in many languages"
+    COLOURS = [GOLD, WHITE, np.array([1.0, 0.35, 0.7], np.float32), np.array([0.1, 0.9, 1.0], np.float32),
+               np.array([0.75, 0.25, 1.0], np.float32)]
+    PHRASES = NEW_YEAR_GREETINGS
+    PHRASES_TALL = NEW_YEAR_GREETINGS_TALL
+
+    def __init__(self, width, height, rng=None, speed=20.0, scale=None):
+        super().__init__(width, height, rng, speed=speed, scale=scale)
+        self.snow = Twinkle(width, height, rng=self.rng, density=0.06)  # glitter, not snow
+
+
 class TestPattern(Effect):
     """Corner markers plus a scanning pixel: use it to check orientation.
 
@@ -2784,5 +3351,7 @@ class TestPattern(Effect):
 
 
 EFFECTS = [
-    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, SnowballRoll, SpinTree, SpinStar, Village, Fireplace, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, NaughtyNice, Cracker, Countdown, Rainbow, TestPattern,
+    Tree, Sleigh, SantaWave, Elves, Snowmen, Presents, BigFlakes, SnowballFight, SnowballRoll, SpinTree, SpinStar, Village, Fireplace, Rink, Greetings, Pudding, Chimney, StopHere, Chase, Baubles, Snow, Scroller, Twinkle, Candy, Eyes, NaughtyNice, Cracker, Countdown,
+    Fireworks, NewYearCountdown, Rollover, Champagne, NewYearGreetings,
+    Rainbow, TestPattern,
 ]

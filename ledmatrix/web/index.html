@@ -23,6 +23,9 @@
   .row input[type=range] { flex: 1; }
   .row input[type=text] { flex: 1; font: inherit; color: inherit; background: #12141b;
            border: 1px solid #2d313d; border-radius: 8px; padding: 9px 10px; min-width: 0; }
+  select { font: inherit; color: inherit; background: #12141b; border: 1px solid #2d313d;
+           border-radius: 8px; padding: 7px 8px; }
+  #playing { color: #8a90a0; }
   #power.off { background: #4d1f1f; border-color: #7a2f2f; }
 </style>
 </head>
@@ -33,6 +36,14 @@
   <section class="controls">
     <div id="effects" class="grid"></div>
     <label class="row"><input type="checkbox" id="auto"> Auto playlist</label>
+    <label class="row">Playlist
+      <select id="theme">
+        <option value="auto">By date</option>
+        <option value="christmas">Christmas</option>
+        <option value="newyear">New Year</option>
+      </select>
+      <span id="playing"></span>
+    </label>
     <label class="row">Brightness <input type="range" id="bri" min="0" max="100" value="50"><span id="briv">50%</span></label>
     <div class="row"><input type="text" id="text" maxlength="120" placeholder="Scrolling message…"><button id="send">Show</button></div>
     <div class="row"><button id="power">Turn off</button></div>
@@ -94,6 +105,10 @@
     }
     for (const b of box.children) b.classList.toggle('on', b.dataset.name === s.current && !s.auto);
     $('auto').checked = s.auto;
+    if (s.theme) {
+      $('theme').value = s.theme;
+      $('playing').textContent = s.theme === 'auto' && s.playing ? `(now ${s.playing === 'newyear' ? 'New Year' : 'Christmas'})` : '';
+    }
     if (!dragging) { $('bri').value = Math.round(s.brightness * 100); $('briv').textContent = Math.round(s.brightness * 100) + '%'; }
     const p = $('power'); p.textContent = s.power ? 'Turn off' : 'Turn on'; p.classList.toggle('off', !s.power);
     if (document.activeElement !== $('text')) $('text').placeholder = s.text || 'Scrolling message…';
@@ -104,6 +119,7 @@
   }
 
   $('auto').onchange = e => post({ auto: e.target.checked });
+  $('theme').onchange = e => post({ theme: e.target.value });
   $('power').onclick = () => post({ power: !(state && state.power) });
   $('send').onclick = () => { const t = $('text').value.trim(); if (t) { post({ text: t }); $('text').value = ''; } };
   $('text').onkeydown = e => { if (e.key === 'Enter') $('send').click(); };

@@ -5,6 +5,8 @@ import threading
 
 import numpy as np
 
+from .show import THEMES
+
 
 class Controller:
     MAX_TEXT = 120
@@ -46,6 +48,8 @@ class Controller:
             name = data["effect"]
             if not isinstance(name, str) or name not in self.show.effects:
                 raise ValueError(f"unknown effect {name!r}")
+        if "theme" in data and data["theme"] not in THEMES:
+            raise ValueError(f"theme must be one of {', '.join(THEMES)}")
         if "auto" in data and not isinstance(data["auto"], bool):
             raise ValueError("auto must be true or false")
         if "power" in data and not isinstance(data["power"], bool):
@@ -62,6 +66,8 @@ class Controller:
             if len(data["text"]) > self.MAX_TEXT:
                 raise ValueError(f"text is limited to {self.MAX_TEXT} characters")
 
+        if "theme" in data:
+            self.show.set_theme(data["theme"])
         if "effect" in data:
             self.show.select(data["effect"], auto=False)
         if "text" in data:
@@ -87,6 +93,8 @@ class Controller:
             "effects": [{"name": n, "label": l} for n, l in self.show.names],
             "current": self.show.current,
             "auto": self.show.auto,
+            "theme": self.show.theme,
+            "playing": self.show.playing,
             "brightness": self._brightness,
             "power": self._power,
             "text": self.show.effects["text"].text,

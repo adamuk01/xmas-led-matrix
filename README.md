@@ -4,6 +4,8 @@ A silly Christmas LED display: two flexible 8x32 WS2812B panels side by side
 (64x8, 512 LEDs) driven by an ESP32 running WLED, with animations written in
 Python. Santa's sleigh, snowmen, a snowball fight, a penguin and skater,
 baubles, a flaming Christmas pudding and more, with Merry Christmas in 15 languages.
+After Boxing Day it changes over to New Year: fireworks, a countdown to
+midnight, a bottle of fizz and the year rolling over (see [New Year](#new-year)).
 
 ![Preview of some of the scenes](docs/preview.gif)
 
@@ -147,7 +149,8 @@ curl -X POST localhost:8080/api/set -H 'Content-Type: application/json' -d '{"te
 curl localhost:8080/api/state
 ```
 
-Keys: `effect`, `auto` (true = playlist), `brightness` (0 to 1), `power`, `text`.
+Keys: `effect`, `auto` (true = playlist), `brightness` (0 to 1), `power`, `text`,
+`theme` (`auto`, `christmas` or `newyear`, see [New Year](#new-year)).
 Several can be sent together. This makes it easy to drive from cron, Home
 Assistant (a `rest_command`) or a script, e.g. on at dusk and off at bedtime.
 
@@ -187,11 +190,58 @@ stop it calling WLED's JSON API.
 | `meter` | a naughty-or-nice meter across both panels, red NAUGHTY at one end and green NICE at the other. It scans whoever walks past, the needle jitters and swings while it decides, creeps towards NICE, wobbles, then lands: NICE! with sparkles, NAUGHTY! with a lump of coal, or now and then SYSTEM ERROR: TOO NAUGHTY |
 | `cracker` | a Christmas cracker is tugged from both ends, strains and shakes, then goes BANG! in a flash and a burst of confetti. The halves fly apart, a paper hat shoots up and flutters down, and two presents tumble out. Every cracker is a new colour, with a hat in a different colour again |
 | `countdown` | "N SLEEPS TO CHRISTMAS", worked out from today's date |
+| `fireworks` | rockets whoosh up and burst into peonies, rings, two-colour shells, golden willows and crackling stars, with a big salvo every so often |
+| `nycountdown` | the countdown to midnight on New Year's Eve: "N SLEEPS TO 2027" in the days before, a clock counting down the hours, minutes and seconds on the day, then the last minute as a big pulsing number with a ring of sparks for each of the final ten seconds. At midnight the sky fills with fireworks and HAPPY NEW YEAR 2027 scrolls past, all New Year's Day |
+| `rollover` | the year ticks over like a mileometer, 2026 rolling up to 2027, then flashes in rainbow colours in a burst of sparks |
+| `champagne` | a bottle of fizz is shaken until the cork goes POP! and flies off, foam sprays out, bubbles rise and CHEERS! comes up beside it |
+| `nygreetings` | Happy New Year in 15 languages, over a sprinkle of glitter (edit `NEW_YEAR_GREETINGS` in `effects.py`) |
 | `rainbow` | colour test |
 | `test` | orientation test pattern |
 
-The default playlist cycles through all of these except `rainbow` and `test`, with a cross-fade. Pass
-`--effect NAME` to lock to one.
+The Christmas playlist cycles through all of the Christmas scenes (everything
+above `fireworks`) except `rainbow` and `test`, with a cross-fade. The New Year
+playlist is in the next section. Pass `--effect NAME` to lock to one.
+
+## New Year
+
+![Preview of the New Year scenes](docs/newyear-preview.gif)
+
+From 27 December (the day after Boxing Day) to New Year's Day the playlist
+changes by itself to the New Year one: fireworks, the midnight countdown,
+champagne, Happy New Year in many languages, the year rollover, twinkles, the
+scrolling message (which now says HAPPY NEW YEAR unless you have set your own),
+crackers and the googly eyes. On 2 January it goes back to Christmas. A show
+that is already running checks the date each time the playlist comes round,
+so the Pi can be left alone.
+
+**Midnight.** On New Year's Eve the countdown takes over the display two
+minutes before midnight, whatever the playlist was showing, and keeps it for a
+quarter of an hour of fireworks after it. Then the playlist carries on. (This
+only happens with the auto playlist on; pick an effect yourself and it stays.)
+The countdown uses the Pi's own clock, so check that it has the right time and
+time zone (`timedatectl`).
+
+Choose the playlist yourself with `--theme`:
+
+```bash
+python -m ledmatrix --theme newyear      # New Year now, whatever the date
+python -m ledmatrix --theme christmas    # Christmas all the way through
+python -m ledmatrix --theme auto         # the default: by the date
+```
+
+or from the "Playlist" menu on the web page, or the API
+(`-d '{"theme":"newyear"}'`).
+
+**Trying the countdown early.** `--pretend-time` runs the clock-driven scenes
+as if it were that time, and the clock keeps ticking from there:
+
+```bash
+python -m ledmatrix --pretend-time "2026-12-31 23:59:30"   # the last 30 seconds, then midnight
+python -m ledmatrix --pretend-time "2026-12-31 21:00:00" --effect nycountdown
+```
+
+The New Year playlist is `NEW_YEAR_PLAYLIST` in `ledmatrix/show.py`, and the
+dates are in `is_new_year_season` in `ledmatrix/effects.py`.
 
 ## Drawing your own pictures (sprites)
 
@@ -246,6 +296,7 @@ straight away. To put it in the playlist, add `("pulse", 10)` to
 ## Start at boot on the Pi
 
 See `ledmatrix.service` for a systemd unit. It already has the flags used on this build; change the WLED address and paths to suit.
+It switches to the New Year playlist and back by itself, so it needs no changes for New Year.
 
 ## Notes and limits
 
