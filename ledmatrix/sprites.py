@@ -559,6 +559,50 @@ class Art:
         self.sprite.blit(frame, x, y, self.k, brightness)
 
 
+# A Christmas cracker, 32 wide and 6 high: frilly ends, pinched necks tied with
+# ribbon (T) and a body with two bands and a diamond.  C = paper, H = its
+# highlight, D = its shadow.  Split down the middle into two halves when pulled.
+_CRACKER_END = ["H.HH..", "HHHHT.", ".CCCTT", ".CCCTT", "DDDDT.", "D.DD.."]
+_CRACKER_BODY = [
+    "HTHHHHHHHHHHHHHHHHTH",
+    "CTCCCCCCCTTCCCCCCCTC",
+    "CTCCCCCCTCCTCCCCCCTC",
+    "CTCCCCCCTCCTCCCCCCTC",
+    "CTCCCCCCCTTCCCCCCCTC",
+    "DTDDDDDDDDDDDDDDDDTD",
+]
+CRACKER = [e + b + e[::-1] for e, b in zip(_CRACKER_END, _CRACKER_BODY)]
+
+
+def cracker(paper, accent) -> tuple:
+    """The two halves of a cracker in the given paper and ribbon colours: (left, right)."""
+    p = np.array(paper, np.float32)
+    pal = {"C": tuple(p), "H": tuple(p * 0.5 + 0.5), "D": tuple(p * 0.55), "T": accent}
+    half = len(CRACKER[0]) // 2
+    return Sprite([r[:half] for r in CRACKER], pal), Sprite([r[half:] for r in CRACKER], pal)
+
+
+def paper_hat(colour) -> Sprite:
+    """A tissue-paper crown from a cracker, 7 wide and 4 high."""
+    p = np.array(colour, np.float32)
+    pal = {"C": tuple(p), "H": tuple(p * 0.5 + 0.5), "D": tuple(p * 0.6)}
+    tall = Sprite([  # 13 x 7 for 16-row displays, with crinkles in the tissue
+        "C.....C.....C",
+        "CC...CCC...CC",
+        "CCC.CCCCC.CCC",
+        "CCCCCCCCCCCCC",
+        "CHCCHCCHCCHCC",
+        "CCCCCCCCCCCCC",
+        "DDDDDDDDDDDDD",
+    ], pal)
+    return Sprite([
+        "C..C..C",
+        "CC.C.CC",
+        "CCCCCCC",
+        "DDDDDDD",
+    ], pal, tall=tall)
+
+
 # --- attach the hand-drawn tall versions ------------------------------------
 
 

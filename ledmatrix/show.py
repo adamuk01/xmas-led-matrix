@@ -29,6 +29,7 @@ DEFAULT_PLAYLIST = [
     ("candy", 12),
     ("eyes", 20),
     ("meter", 16),
+    ("cracker", 18),
     ("countdown", 18),
 ]
 
